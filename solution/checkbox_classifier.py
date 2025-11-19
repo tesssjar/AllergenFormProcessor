@@ -6,7 +6,6 @@ import matplotlib
 matplotlib.use('TkAgg')
 
 def detect_filled_checkboxes(image_path, debug=False):
-    # Read image
     img = cv2.imread(image_path)
     if img is None:
         print(f"Error: Could not load image {image_path}")
@@ -57,9 +56,9 @@ def detect_filled_checkboxes(image_path, debug=False):
         col_height, col_width = col_region.shape
 
         binary1 = cv2.adaptiveThreshold(col_region, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                        cv2.THRESH_BINARY_INV, 21, 8)  # Less aggressive
+                                        cv2.THRESH_BINARY_INV, 21, 8)
 
-        binary2 = cv2.threshold(col_region, 125, 255, cv2.THRESH_BINARY_INV)[1]  # Global threshold
+        binary2 = cv2.threshold(col_region, 125, 255, cv2.THRESH_BINARY_INV)[1]
 
         binary = cv2.bitwise_or(binary1, binary2)
 
@@ -176,7 +175,7 @@ def is_likely_filled(roi):
     return fill_ratio > 0.18
 
 if __name__ == "__main__":
-    image_path = "warped_inputs/4.png"
+    image_path = "warped_inputs/7.png"
 
     if os.path.exists(image_path):
         filled_boxes = detect_filled_checkboxes(image_path, debug=True)
