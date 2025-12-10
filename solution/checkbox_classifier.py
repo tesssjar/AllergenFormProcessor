@@ -134,7 +134,7 @@ def find_checkbox(roi):
                 y1, y2 = max(0, y_c-r), min(h, y_c+r)
                 x1, x2 = max(0, x-r), min(w, x+r)
                 center_mean = np.mean(roi[y1:y2, x1:x2])
-                return True, center_mean < 100
+                return True, center_mean < 200
     
     return False, False
 
