@@ -90,28 +90,33 @@ def find_checkbox(roi):
     return False, False
 
 
-def detect_checkboxes(image_path, debug=False):
+def detect_checkboxes(image_path, debug=False, output_json=False):
     """
     Detect all checkboxes in the image and their states.
     
     Args:
         image_path: Path to the form image
         debug: If True, save debug visualization images
+        output_json: If True, return JSON with allergen names instead of raw results
         
-    Returns: List of (col_idx, row_idx, has_checkbox, is_filled)
+    Returns: 
+        If output_json=False: List of (col_idx, row_idx, has_checkbox, is_filled)
+        If output_json=True: JSON string with marked_allergens list and total_marked count
     """
     img, gray = load_and_preprocess_image(image_path)
     if img is None:
+        if output_json:
+            return json.dumps({"marked_allergens": [], "total_marked": 0})
         return []
     
     height, width = gray.shape
     results = []
+    marked_allergens = []
     debug_img = img.copy() if debug else None
     
     for col_idx in range(4):
         col_x1, col_x2 = COLUMN_BOUNDS[col_idx]
         checkbox_x1 = col_x2 - CHECKBOX_AREA_WIDTH
-        
         row_starts = ROW_POSITIONS.get(col_idx, [])
         
         for row_idx, y_start in enumerate(row_starts):
@@ -127,10 +132,17 @@ def detect_checkboxes(image_path, debug=False):
             # Extract and analyze checkbox region
             checkbox_roi = gray[y1:y2, checkbox_x1:col_x2]
             has_checkbox, is_filled = find_checkbox(checkbox_roi)
-            
             results.append((col_idx, row_idx, has_checkbox, is_filled))
             
-            # debug
+            # Look up allergen name if filled
+            if is_filled and (col_idx, row_idx) in CATEGORY_MAPPING:
+                cat_idx, item_idx = CATEGORY_MAPPING[(col_idx, row_idx)]
+                if cat_idx in ALLERGEN_NAMES and item_idx in ALLERGEN_NAMES[cat_idx]:
+                    allergen_name = ALLERGEN_NAMES[cat_idx][item_idx]
+                    if not allergen_name.startswith("Header"):
+                        marked_allergens.append(allergen_name)
+            
+            # debug visualization
             if debug:
                 cv2.line(debug_img, (col_x1, y_start), (col_x2, y_start), (0, 0, 255), 1)
                 
@@ -161,6 +173,12 @@ def detect_checkboxes(image_path, debug=False):
     filled_count = sum(1 for r in results if r[3])
     print(f"Filled checkboxes: {filled_count}")
     
+    if output_json:
+        return json.dumps({
+            "marked_allergens": marked_allergens,
+            "total_marked": len(marked_allergens)
+        }, ensure_ascii=False, indent=2)
+    
     return results
 
 
@@ -189,78 +207,6 @@ def save_results_image(img, results):
     print("Saved: checkbox_detection_result.png")
 
 
-def get_marked_allergens_json(image_path, save_debug_image=False):
-    """
-    Detect filled checkboxes and return JSON with allergen names.
-    
-    Args:
-        image_path: Path to the form image
-        save_debug_image: If True, save debug visualization images
-        
-    Returns: JSON string with marked_allergens list and total_marked count
-    """
-    img, gray = load_and_preprocess_image(image_path)
-    if img is None:
-        return json.dumps({"marked_allergens": [], "total_marked": 0})
-    
-    height = gray.shape[0]
-    marked_allergens = []
-    results = []
-    debug_img = img.copy() if save_debug_image else None
-    
-    for col_idx in range(4):
-        col_x1, col_x2 = COLUMN_BOUNDS[col_idx]
-        checkbox_x1 = col_x2 - CHECKBOX_AREA_WIDTH
-        row_starts = ROW_POSITIONS.get(col_idx, [])
-        
-        for row_idx, y_start in enumerate(row_starts):
-            y_end = row_starts[row_idx + 1] if row_idx + 1 < len(row_starts) else min(y_start + 30, height)
-            y1, y2 = max(0, y_start - ROW_MARGIN), min(height, y_end + ROW_MARGIN)
-            
-            if y2 <= y1:
-                continue
-            
-            checkbox_roi = gray[y1:y2, checkbox_x1:col_x2]
-            has_checkbox, is_filled = find_checkbox(checkbox_roi)
-            results.append((col_idx, row_idx, has_checkbox, is_filled))
-            
-            # If filled, look up allergen
-            if is_filled and (col_idx, row_idx) in CATEGORY_MAPPING:
-                cat_idx, item_idx = CATEGORY_MAPPING[(col_idx, row_idx)]
-                if cat_idx in ALLERGEN_NAMES and item_idx in ALLERGEN_NAMES[cat_idx]:
-                    allergen_name = ALLERGEN_NAMES[cat_idx][item_idx]
-                    if not allergen_name.startswith("Header"):
-                        marked_allergens.append(allergen_name)
-            
-            if save_debug_image:
-                cv2.line(debug_img, (col_x1, y_start), (col_x2, y_start), (0, 0, 255), 1)
-                if not has_checkbox:
-                    color, thickness = (150, 150, 150), 1
-                elif is_filled:
-                    color, thickness = (0, 255, 0), 2
-                else:
-                    color, thickness = (255, 200, 0), 1
-                cv2.rectangle(debug_img, (checkbox_x1, y_start), (col_x2, y_end), color, thickness)
-                cv2.putText(debug_img, str(row_idx), (col_x1 + 5, y_start + 12),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.3, (255, 0, 0), 1)
-    
-    if save_debug_image:
-        for col_idx, (col_x1, _) in enumerate(COLUMN_BOUNDS):
-            cv2.line(debug_img, (col_x1, 0), (col_x1, height), (255, 0, 0), 2)
-            cv2.putText(debug_img, f"Col {col_idx}", (col_x1 + 10, 25),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 0), 2)
-        cv2.imwrite("row_splits_debug.png", debug_img)
-        print("Saved: row_splits_debug.png")
-    
-    save_results_image(img, results)
-    print(f"Filled checkboxes: {len(marked_allergens)}")
-    
-    return json.dumps({
-        "marked_allergens": marked_allergens,
-        "total_marked": len(marked_allergens)
-    }, ensure_ascii=False, indent=2)
-
-
 if __name__ == "__main__":
     import sys
     
@@ -282,7 +228,7 @@ if __name__ == "__main__":
             print(f"Error: Image not found: {image_path}")
             sys.exit(1)
         
-        json_output = get_marked_allergens_json(image_path, save_debug_image=save_debug)
+        json_output = detect_checkboxes(image_path, debug=save_debug, output_json=True)
         
         if output_file:
             with open(output_file, 'w', encoding='utf-8') as f:
