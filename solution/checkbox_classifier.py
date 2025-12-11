@@ -71,59 +71,10 @@ def find_checkbox(roi):
     h, w = roi.shape
     blur = cv2.GaussianBlur(roi, (3, 3), 0)
     
-    # Check if this is a header row (gray background, no checkbox)
-    corners = [roi[0:8, 0:8], roi[0:8, w-8:w], roi[h-8:h, 0:8], roi[h-8:h, w-8:w]]
-    avg_corner_brightness = np.mean([np.mean(c) for c in corners])
-    
-    dark_pixel_count = np.sum(roi < 150)
-    has_dark_cluster = dark_pixel_count > 50
-    
-    # Skip if corners are gray (header) AND no dark cluster present
-    if avg_corner_brightness < 235 and not has_dark_cluster:
-        return False, False
-    
-    # Contour analysis for filled checkboxes
-    for threshold in [200, 180, 160]:
-        _, binary = cv2.threshold(blur, threshold, 255, cv2.THRESH_BINARY_INV)
-        contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        
-        for contour in contours:
-            area = cv2.contourArea(contour)
-            if 100 < area < 600:
-                perimeter = cv2.arcLength(contour, True)
-                if perimeter > 0:
-                    circularity = 4 * np.pi * area / (perimeter * perimeter)
-                    _, _, cw, ch = cv2.boundingRect(contour)
-                    aspect_ratio = cw / ch if ch > 0 else 0
-                    
-                    if circularity > 0.45 and 0.6 < aspect_ratio < 1.8:
-                        return True, True
-    
-    # Dark cluster detection for filled checkboxes
-    if has_dark_cluster:
-        dark_mask = roi < 150
-        dark_coords = np.where(dark_mask)
-        if len(dark_coords[0]) > 40:
-            y_min, y_max = dark_coords[0].min(), dark_coords[0].max()
-            x_min, x_max = dark_coords[1].min(), dark_coords[1].max()
-            cluster_w, cluster_h = x_max - x_min, y_max - y_min
-            
-            if 10 < cluster_w < 35 and 4 < cluster_h < 35:
-                aspect = cluster_w / cluster_h if cluster_h > 0 else 0
-                if 0.4 < aspect < 2.5:
-                    cluster_region = roi[y_min:y_max+1, x_min:x_max+1]
-                    cluster_mean = np.mean(cluster_region)
-                    dark_count = len(dark_coords[0])
-                    
-                    if ((cluster_mean < 155 and dark_count > 120) or
-                        cluster_mean < 140 or
-                        (cluster_mean < 150 and dark_count > 200)):
-                        return True, True
-    
-    # HoughCircles for empty checkbox detection
+    # HoughCircles for checkbox detection
     circles = cv2.HoughCircles(
         blur, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15,
-        param1=40, param2=18, minRadius=6, maxRadius=14
+        param1=40, param2=18, minRadius=6, maxRadius=16
     )
     
     if circles is not None:
@@ -134,7 +85,7 @@ def find_checkbox(roi):
                 y1, y2 = max(0, y_c-r), min(h, y_c+r)
                 x1, x2 = max(0, x-r), min(w, x+r)
                 center_mean = np.mean(roi[y1:y2, x1:x2])
-                return True, center_mean < 200
+                return True, center_mean < 230
     
     return False, False
 
