@@ -107,7 +107,7 @@ The classifier consists of 4 main components:
 
 ```
 ┌─────────────────────────────────────────┐
-│  1. Image Loading & Preprocessing      │
+│  1. Image Loading & Preprocessing       │
 │     - Load image                        │
 │     - Detect rotation                   │
 │     - Auto-correct upside-down images   │
@@ -283,8 +283,8 @@ CATEGORY_MAPPING = {
 
 **Why this structure?**
 - Each column may have different numbers of rows
-- Row heights vary (headers ~38px, allergens ~32px)
-- Allergens are organized by categories (Dairy, Nuts, Seafood, etc.)
+- Row heights vary
+- Allergens are organized by categories
 - Mapping allows flexible form layouts
 
 ---
