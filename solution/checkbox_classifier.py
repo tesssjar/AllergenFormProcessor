@@ -5,11 +5,14 @@ Detects filled checkboxes on allergen test forms and maps them to allergen names
 The form is split into 4 columns, each with rows defined in form_layout.py.
 
 Usage:
-    python checkbox_classifier.py --json <image>              # Output marked allergens as JSON
-    python checkbox_classifier.py --json <image> -o out.json  # Save JSON to file
-    python checkbox_classifier.py --json <image> --debug      # Also save debug images
-    python checkbox_classifier.py <image>                     # Save checkbox_detection_result.png
-    python checkbox_classifier.py <image> --debug             # Also save debug image
+    python checkbox_classifier.py --json <image>                    # Output marked allergens as JSON (auto-detect page)
+    python checkbox_classifier.py --json <image> -o out.json        # Save JSON to file
+    python checkbox_classifier.py --json <image> --debug            # Also save debug images
+    python checkbox_classifier.py --json <image> --page 2           # Force page 2 layout (auto-detect orientation)
+    python checkbox_classifier.py --json <image> --page 1 --upside-down  # Force page 1, upside-down
+    python checkbox_classifier.py <image>                           # Save checkbox_detection_result.png
+    python checkbox_classifier.py <image> --debug                   # Also save debug image
+    python checkbox_classifier.py <image> --page 1                  # Force page 1 layout
 """
 
 import cv2
@@ -17,40 +20,38 @@ import numpy as np
 import os
 import json
 
-from form_layout import (
-    COLUMN_BOUNDS,
-    CHECKBOX_AREA_WIDTH,
-    ROW_POSITIONS,
-    ROW_MARGIN,
-    ALLERGEN_NAMES,
-    CATEGORY_MAPPING
-)
+# Import both page layouts
+import form_layout as page1_layout
+import form_layout_page2 as page2_layout
 
-def is_upside_down(gray):
-    height, width = gray.shape
-    top_half = gray[:height//2, :]
-    bottom_half = gray[height//2:, :]
-    return np.mean(top_half) > np.mean(bottom_half)
+# Global variables that will be set based on page selection
+COLUMN_BOUNDS = None
+CHECKBOX_AREA_WIDTH = None
+ROW_POSITIONS = None
+ROW_MARGIN = None
+ALLERGEN_NAMES = None
+CATEGORY_MAPPING = None
 
 
-def load_and_preprocess_image(image_path):
-    """
-    Load image and rotate if upside down.
+def load_layout(page_number=1):
+    """Load the appropriate form layout based on page number."""
+    global COLUMN_BOUNDS, CHECKBOX_AREA_WIDTH, ROW_POSITIONS, ROW_MARGIN, ALLERGEN_NAMES, CATEGORY_MAPPING
     
-    Returns: (color_image, grayscale_image) or (None, None) if failed
-    """
-    img = cv2.imread(image_path)
-    if img is None:
-        print(f"Error: Could not load {image_path}")
-        return None, None
+    if page_number == 1:
+        layout = page1_layout
+    elif page_number == 2:
+        layout = page2_layout
+    else:
+        raise ValueError(f"Invalid page number: {page_number}. Must be 1 or 2.")
     
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    COLUMN_BOUNDS = layout.COLUMN_BOUNDS
+    CHECKBOX_AREA_WIDTH = layout.CHECKBOX_AREA_WIDTH
+    ROW_POSITIONS = layout.ROW_POSITIONS
+    ROW_MARGIN = layout.ROW_MARGIN
+    ALLERGEN_NAMES = layout.ALLERGEN_NAMES
+    CATEGORY_MAPPING = layout.CATEGORY_MAPPING
     
-    if is_upside_down(gray):
-        img = cv2.rotate(img, cv2.ROTATE_180)
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    
-    return img, gray
+    return page_number
 
 
 def find_checkbox(roi):
@@ -74,23 +75,40 @@ def find_checkbox(roi):
     # HoughCircles for checkbox detection
     circles = cv2.HoughCircles(
         blur, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15,
-        param1=40, param2=18, minRadius=6, maxRadius=16
+        param1=50, param2=20, minRadius=6, maxRadius=16
     )
     
     if circles is not None:
         for circle in circles[0]:
             x, y_c, r = int(circle[0]), int(circle[1]), int(circle[2])
             if 3 < x < w-3 and 3 < y_c < h-3:
-                # Check center brightness to determine if filled
+                # Extract center region
                 y1, y2 = max(0, y_c-r), min(h, y_c+r)
                 x1, x2 = max(0, x-r), min(w, x+r)
-                center_mean = np.mean(roi[y1:y2, x1:x2])
-                return True, center_mean < 230
+                center_region = roi[y1:y2, x1:x2]
+                
+                if center_region.size == 0:
+                    continue
+                
+                center_mean = np.mean(center_region)
+                center_std = np.std(center_region)
+                
+                if center_mean < 230 and center_std > 10:
+                    dark_pixels = np.sum(center_region < 150)
+                    total_pixels = center_region.size
+                    dark_ratio = dark_pixels / total_pixels
+                    
+                    if dark_ratio > 0.2:
+                        return True, True
+                    else:
+                        return True, False
+                elif center_mean >= 230:
+                    return True, False
     
     return False, False
 
 
-def detect_checkboxes(image_path, debug=False, output_json=False):
+def detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False):
     """
     Detect all checkboxes in the image and their states.
     
@@ -98,23 +116,50 @@ def detect_checkboxes(image_path, debug=False, output_json=False):
         image_path: Path to the form image
         debug: If True, save debug visualization images
         output_json: If True, return JSON with allergen names instead of raw results
+        page_number: Force specific page layout (1 or 2). If None, auto-detect.
+        force_upside_down: Force upside-down rotation (only used when page_number is specified)
         
     Returns: 
         If output_json=False: List of (col_idx, row_idx, has_checkbox, is_filled)
         If output_json=True: JSON string with marked_allergens list and total_marked count
     """
-    img, gray = load_and_preprocess_image(image_path)
+    # Auto-detect page if not specified
+    needs_rotation = force_upside_down
+    if page_number is None:
+        page_number, needs_rotation = detect_page_number(image_path)
+        orientation_str = "upside-down" if needs_rotation else "normal"
+        print(f"Auto-detected: Page {page_number} ({orientation_str})")
+    else:
+        # Manual page selection
+        if force_upside_down:
+            print(f"Manual selection: Page {page_number} (upside-down)")
+        else:
+            print(f"Manual selection: Page {page_number} (normal)")
+    
+    # Load the appropriate layout
+    load_layout(page_number)
+    
+    # Load image
+    img = cv2.imread(image_path)
     if img is None:
+        print(f"Error: Could not load {image_path}")
         if output_json:
-            return json.dumps({"marked_allergens": [], "total_marked": 0})
+            return json.dumps({"marked_allergens": [], "total_marked": 0, "page": page_number})
         return []
+    
+    # Rotate if detected as upside-down
+    if needs_rotation:
+        img = cv2.rotate(img, cv2.ROTATE_180)
+        print("  Rotated image 180° to correct orientation")
+    
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     
     height, width = gray.shape
     results = []
     marked_allergens = []
     debug_img = img.copy() if debug else None
     
-    for col_idx in range(4):
+    for col_idx in range(len(COLUMN_BOUNDS)):
         col_x1, col_x2 = COLUMN_BOUNDS[col_idx]
         checkbox_x1 = col_x2 - CHECKBOX_AREA_WIDTH
         row_starts = ROW_POSITIONS.get(col_idx, [])
@@ -176,10 +221,107 @@ def detect_checkboxes(image_path, debug=False, output_json=False):
     if output_json:
         return json.dumps({
             "marked_allergens": marked_allergens,
-            "total_marked": len(marked_allergens)
+            "total_marked": len(marked_allergens),
+            "page": page_number
         }, ensure_ascii=False, indent=2)
     
     return results
+
+
+def detect_page_number(image_path):
+    """
+    Auto-detect which page of the form this is and its orientation using template matching.
+    
+    Compares the input image against templates for:
+    - Page 1 (back): normal and upside-down
+    - Page 2 (front): normal and upside-down
+    
+    Uses normalized cross-correlation on the top region of the image.
+    
+    Returns: (page_number, is_upside_down)
+        page_number: 1 (back) or 2 (front)
+        is_upside_down: True if image needs 180° rotation
+    """
+    # Load input image
+    img = cv2.imread(image_path)
+    if img is None:
+        print(f"Warning: Could not load {image_path}, defaulting to page 1")
+        return 1, False
+    
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    
+    # Extract top region for comparison (first 400 pixels)
+    # This region contains distinctive headers and layout
+    height, width = gray.shape
+    fingerprint_height = min(400, height)
+    fingerprint = gray[0:fingerprint_height, :]
+    
+    # Load templates
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    template_dir = os.path.join(script_dir, "Templates")
+    
+    template_files = {
+        'page1': os.path.join(template_dir, "backWarped.png"),
+        'page1_upside': os.path.join(template_dir, "backWarpedUpside.png"),
+        'page2': os.path.join(template_dir, "frontWarped.png"),
+        'page2_upside': os.path.join(template_dir, "frontWarpedUpside.png")
+    }
+    
+    # Load all templates
+    templates = {}
+    for key, path in template_files.items():
+        if os.path.exists(path):
+            templates[key] = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+        else:
+            templates[key] = None
+    
+    # Fallback if templates missing
+    if all(t is None for t in templates.values()):
+        print(f"Warning: Template files not found in {template_dir}, defaulting to page 1")
+        return 1, False
+    
+    # Extract fingerprint regions from templates and compute match scores
+    scores = {}
+    for key, template in templates.items():
+        if template is None:
+            scores[key] = -1.0
+            continue
+        
+        # Extract same top region from template
+        template_fingerprint = template[0:fingerprint_height, :]
+        
+        # Resize template to match input image width if needed
+        if template_fingerprint.shape[1] != width:
+            template_fingerprint = cv2.resize(template_fingerprint, (width, fingerprint_height))
+        
+        # Compare using normalized cross-correlation
+        scores[key] = cv2.matchTemplate(fingerprint, template_fingerprint, cv2.TM_CCOEFF_NORMED)[0, 0]
+    
+    # Find best match across all orientations
+    best_match = max(scores.items(), key=lambda x: x[1])
+    best_key, best_score = best_match
+    
+    # Determine page number and orientation
+    if best_key == 'page1':
+        page_number, is_upside = 1, False
+    elif best_key == 'page1_upside':
+        page_number, is_upside = 1, True
+    elif best_key == 'page2':
+        page_number, is_upside = 2, False
+    elif best_key == 'page2_upside':
+        page_number, is_upside = 2, True
+    else:
+        # Fallback
+        page_number, is_upside = 1, False
+    
+    # Debug output
+    print(f"Page detection: Page {page_number} {'(upside-down)' if is_upside else '(normal)'} (confidence: {best_score:.3f})")
+    print(f"  Page 1 normal: {scores.get('page1', -1):.3f}")
+    print(f"  Page 1 upside: {scores.get('page1_upside', -1):.3f}")
+    print(f"  Page 2 normal: {scores.get('page2', -1):.3f}")
+    print(f"  Page 2 upside: {scores.get('page2_upside', -1):.3f}")
+    
+    return page_number, is_upside
 
 
 def save_results_image(img, results):
@@ -214,6 +356,22 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(1)
     
+    # Parse page number argument
+    page_number = None
+    force_upside_down = "--upside-down" in sys.argv
+    
+    if "--page" in sys.argv:
+        page_idx = sys.argv.index("--page")
+        if page_idx + 1 < len(sys.argv):
+            try:
+                page_number = int(sys.argv[page_idx + 1])
+                if page_number not in [1, 2]:
+                    print(f"Error: Page number must be 1 or 2, got {page_number}")
+                    sys.exit(1)
+            except ValueError:
+                print(f"Error: Invalid page number: {sys.argv[page_idx + 1]}")
+                sys.exit(1)
+    
     if sys.argv[1] == "--json":
         image_path = sys.argv[2] if len(sys.argv) > 2 else "warped_inputs/1.png"
         save_debug = "--debug" in sys.argv
@@ -228,7 +386,8 @@ if __name__ == "__main__":
             print(f"Error: Image not found: {image_path}")
             sys.exit(1)
         
-        json_output = detect_checkboxes(image_path, debug=save_debug, output_json=True)
+        json_output = detect_checkboxes(image_path, debug=save_debug, output_json=True, 
+                                       page_number=page_number, force_upside_down=force_upside_down)
         
         if output_file:
             with open(output_file, 'w', encoding='utf-8') as f:
@@ -244,4 +403,5 @@ if __name__ == "__main__":
             sys.exit(1)
         
         save_debug = "--debug" in sys.argv
-        results = detect_checkboxes(image_path, debug=save_debug)
+        results = detect_checkboxes(image_path, debug=save_debug, 
+                                   page_number=page_number, force_upside_down=force_upside_down)

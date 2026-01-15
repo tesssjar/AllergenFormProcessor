@@ -2,7 +2,7 @@
 
 ## Overview
 
-Checkbox classifier processes scanned images, locates checkboxes across multiple columns and rows, determines which are marked, and maps them to specific allergen names.
+The Checkbox Classifier is a computer vision system that automatically detects and identifies filled checkboxes on allergen test forms. It supports **multi-page forms** (Page 1 and Page 2) with different layouts, can auto-detect which page is being processed, and maps detected checkboxes to specific allergen names.
 
 ---
 
@@ -44,7 +44,8 @@ python checkbox_classifier.py --json warped_inputs/1.png
     "Eggs",
     "Peanuts"
   ],
-  "total_marked": 3
+  "total_marked": 3,
+  "page": 1
 }
 ```
 
@@ -68,21 +69,53 @@ python checkbox_classifier.py --json warped_inputs/1.png --debug
   - Cyan boxes = empty checkboxes
   - Green boxes = filled checkboxes
 
+#### Multi-Page Support
+
+The classifier automatically detects which page (Page 1 or Page 2) and orientation (normal or upside-down) using template matching.
+
+**Auto-detect (recommended):**
+```bash
+python checkbox_classifier.py --json warped_inputs/1.png
+```
+
+Console output shows detection results:
+```
+Page detection: Page 1 (normal) (confidence: 1.000)
+  Page 1 normal: 1.000
+  Page 1 upside: -0.020
+  Page 2 normal: 0.134
+  Page 2 upside: 0.137
+Auto-detected: Page 1 (normal)
+```
+
+**Force specific page** (if auto-detection fails):
+```bash
+# Normal orientation
+python checkbox_classifier.py --json warped_inputs/1.png --page 1
+
+# Upside-down orientation
+python checkbox_classifier.py --json warped_inputs/1_upside.png --page 1 --upside-down
+```
+
 ### Command Reference
 
 | Command | Description |
 |---------|-------------|
 | `python checkbox_classifier.py <image>` | Detect checkboxes and save annotated image |
-| `python checkbox_classifier.py --json <image>` | Output allergen names as JSON |
+| `python checkbox_classifier.py --json <image>` | Output allergen names as JSON (auto-detect page) |
 | `python checkbox_classifier.py --json <image> -o file.json` | Save JSON to file |
 | `python checkbox_classifier.py <image> --debug` | Enable debug visualizations |
+| `python checkbox_classifier.py <image> --page 1` | Force Page 1 layout (normal orientation) |
+| `python checkbox_classifier.py <image> --page 2` | Force Page 2 layout (normal orientation) |
+| `python checkbox_classifier.py <image> --page 1 --upside-down` | Force Page 1 layout with 180° rotation |
+| `python checkbox_classifier.py --json <image> --page 2 --debug` | Process Page 2 with debug output |
 
 ### Expected Input
 
 - **Image Format**: PNG (grayscale or color)
 - **Image Type**: Pre-warped allergen test form (perspective-corrected)
 - **Image Size**: Typically 1600×2200 pixels
-- **Orientation**: Automatically detects and corrects upside-down images
+- **Orientation**: Automatically detects and corrects upside-down images using template matching
 
 ### Output Files
 
@@ -98,6 +131,7 @@ python checkbox_classifier.py --json warped_inputs/1.png --debug
 3. **JSON output** (when `--json` flag used)
    - List of detected allergen names
    - Total count of marked allergens
+   - Page number (1 or 2) indicating which form layout was used
 
 ---
 
@@ -107,17 +141,17 @@ The classifier consists of 4 main components:
 
 ```
 ┌─────────────────────────────────────────┐
-│  1. Image Loading & Preprocessing       │
-│     - Load image                        │
-│     - Detect rotation                   │
-│     - Auto-correct upside-down images   │
+│  1. Page & Orientation Detection        │
+│     - Template matching vs 4 templates  │
+│     - Page 1/2 normal + upside-down     │
+│     - Auto-rotate if upside-down        │
 └──────────────┬──────────────────────────┘
                │
 ┌──────────────▼──────────────────────────┐
 │  2. Grid Layout Scanning                │
-│     - Iterate 4 columns × N rows        │
+│     - Load page-specific configuration  │
+│     - Iterate M columns × N rows        │
 │     - Extract checkbox ROI per cell     │
-│     - Load row positions from config    │
 └──────────────┬──────────────────────────┘
                │
 ┌──────────────▼──────────────────────────┐
@@ -137,17 +171,32 @@ The classifier consists of 4 main components:
 
 ### Core Functions
 
-#### `load_and_preprocess_image(image_path)`
+#### `detect_page_number(image_path)`
 
-**Purpose:** Load image and correct orientation
+**Purpose:** Auto-detect which page of the form is being processed AND its orientation
 
-**Algorithm:**
-1. Load image using OpenCV
-2. Convert to grayscale
-3. Compare top-half vs bottom-half brightness
-4. If top is brighter → image is upside-down → rotate 180°
+**Parameters:**
+- `image_path`: Path to the warped image
 
-**Returns:** `(color_img, gray_img)` or `(None, None)` on failure
+**How It Works:**
+1. Extracts top 400px of image (contains distinctive headers)
+2. Compares against 4 reference templates using normalized cross-correlation:
+   - `Templates/backWarped.png` - Page 1 normal
+   - `Templates/backWarpedUpside.png` - Page 1 upside-down
+   - `Templates/frontWarped.png` - Page 2 normal
+   - `Templates/frontWarpedUpside.png` - Page 2 upside-down
+3. Selects template with highest match score
+4. Returns page number and whether rotation is needed
+
+**Returns:** `(page_number, is_upside_down)`
+- `page_number`: 1 or 2
+- `is_upside_down`: True if image needs 180° rotation
+
+**Typical match scores:**
+- Correct match: 0.7-1.0
+- Wrong orientation: 0.05-0.3
+- Wrong page: 0.0-0.2
+
 
 ---
 
@@ -184,7 +233,7 @@ The classifier consists of 4 main components:
 
 ---
 
-#### `detect_checkboxes(image_path, debug=False, output_json=False)`
+#### `detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False)`
 
 **Purpose:** Main detection pipeline - scan entire form and detect all checkboxes
 
@@ -192,36 +241,76 @@ The classifier consists of 4 main components:
 - `image_path`: Path to warped form image
 - `debug`: Enable debug visualizations
 - `output_json`: Return JSON with allergen names instead of raw tuples
+- `page_number`: Force specific page layout (1 or 2). If None, auto-detect.
+- `force_upside_down`: Force 180° rotation (only used when `page_number` is specified)
 
 **Algorithm:**
 
-1. **Load and preprocess** image (auto-rotate if needed)
+1. **Auto-detect page and orientation** (if page not specified)
+   - Call `detect_page_number()` - compares against 4 templates
+   - Load appropriate layout via `load_layout(page_number)`
+   
+   **OR Manual selection** (if page specified):
+   - Use provided `page_number`
+   - Rotate if `force_upside_down=True`
 
-2. **For each column** (0-3):
+2. **Load and orient image**
+   - Read image with OpenCV
+   - Rotate 180° if detected as upside-down
+   - Convert to grayscale
+
+3. **For each column**:
    - Get column bounds from `COLUMN_BOUNDS` config
    - Calculate checkbox area: rightmost `CHECKBOX_AREA_WIDTH` pixels
    - Get row start positions from `ROW_POSITIONS[col_idx]`
 
-3. **For each row** in column:
+4. **For each row** in column:
    - Extract row region: `y_start - ROW_MARGIN` to `y_end + ROW_MARGIN`
    - Extract checkbox ROI: `gray[y1:y2, checkbox_x1:col_x2]`
    - Call `find_checkbox(roi)` → get `(has_checkbox, is_filled)`
    - Store result as `(col_idx, row_idx, has_checkbox, is_filled)`
 
-4. **If checkbox is filled:**
+5. **If checkbox is filled:**
    - Look up `(col_idx, row_idx)` in `CATEGORY_MAPPING`
    - Retrieve allergen name from `ALLERGEN_NAMES[cat_idx][item_idx]`
    - Add to `marked_allergens` list (skip headers)
 
-5. **Generate visualizations** (if debug=True)
+6. **Generate visualizations** (if debug=True)
 
-6. **Return results:**
+7. **Return results:**
    - If `output_json=False`: List of `(col_idx, row_idx, has_checkbox, is_filled)` tuples
-   - If `output_json=True`: JSON string with `marked_allergens` array
+   - If `output_json=True`: JSON string with `marked_allergens` array and `page` number
 
 **Returns:** 
 - `List[Tuple[int, int, bool, bool]]` (default)
 - `str` (JSON format if `output_json=True`)
+
+---
+
+#### `load_layout(page_number)`
+
+**Purpose:** Load the appropriate form layout configuration for the specified page
+
+**Parameters:**
+- `page_number`: 1 or 2
+
+**Algorithm:**
+1. Import `form_layout` (Page 1) or `form_layout_page2` (Page 2)
+2. Set global configuration variables:
+   - `COLUMN_BOUNDS` - X-coordinates for column boundaries
+   - `CHECKBOX_AREA_WIDTH` - Width of checkbox region
+   - `ROW_POSITIONS` - Y-coordinates for each row in each column
+   - `ROW_MARGIN` - Vertical margin for detection
+   - `ALLERGEN_NAMES` - Category and allergen name mappings
+   - `CATEGORY_MAPPING` - Maps (col, row) to (category, item)
+
+**Returns:** `page_number`
+
+**Example:**
+```python
+load_layout(1)  # Loads Page 1 configuration
+load_layout(2)  # Loads Page 2 configuration
+```
 
 ---
 
@@ -236,9 +325,13 @@ The classifier consists of 4 main components:
 
 ---
 
-### Configuration (form_layout.py)
+### Configuration Files (form_layout.py & form_layout_page2.py)
 
-The classifier relies on external configuration defining the form structure:
+The classifier uses separate configuration files for each page layout:
+- **`form_layout.py`** - Page 1 configuration
+- **`form_layout_page2.py`** - Page 2 configuration
+
+Both files have the same structure but different values:
 
 ```python
 # Column boundaries (x-coordinates)
@@ -282,10 +375,19 @@ CATEGORY_MAPPING = {
 ```
 
 **Why this structure?**
+- **Each page has different allergen categories and layouts**
+- **Page 1 and Page 2 have different row counts and content**
 - Each column may have different numbers of rows
 - Row heights vary
-- Allergens are organized by categories
+- Allergens are organized by categories (Dairy, Nuts, Seafood, etc.)
 - Mapping allows flexible form layouts
+- Dynamic layout loading enables multi-page support
+
+**Page Differences:**
+- **Page 1**: Comprehensive allergen list with ~67 rows in column 0
+- **Page 2**: Different test categories with fewer rows per column
+- Column boundaries may differ between pages
+- Allergen codes and naming conventions may vary
 
 ---
 
@@ -325,15 +427,20 @@ CATEGORY_MAPPING = {
 - Pen vs pencil marks
 - Varying scan quality
 
-#### 3. Upside-Down Detection
+#### 3. Orientation Detection via Template Matching
 
-**Algorithm:** Compare mean brightness of top half vs bottom half
+**How it works:**
+- Compares top 400px of input image against 4 reference templates
+- Uses normalized cross-correlation for matching
+- Detects both page type (1 or 2) AND orientation (normal or upside-down) simultaneously
 
-**Why it works:**
-- Forms have asymmetric brightness distribution
-- Top section typically has more white space
-- Bottom section has denser text/boxes
-- If top is brighter → form is upside-down
+**Templates in `solution/Templates/`:**
+- `backWarped.png` / `backWarpedUpside.png` - Page 1
+- `frontWarped.png` / `frontWarpedUpside.png` - Page 2
+
+**Match scores:**
+- Correct: 0.7-1.0
+- Wrong: 0.0-0.3
 
 ---
 
@@ -364,31 +471,6 @@ return True, center_mean < 240  # Increase threshold (was 230)
 ```python
 return True, center_mean < 220  # Decrease threshold
 ```
-
-#### Add Additional Detection Methods
-
-The `find_checkbox()` function can be extended with fallback methods:
-
-```python
-def find_checkbox(roi):
-    # Method 1: HoughCircles (current)
-    circles = cv2.HoughCircles(...)
-    if circles is not None:
-        return True, center_mean < 230
-    
-    # Method 2: Contour analysis (example extension)
-    _, binary = cv2.threshold(roi, 150, 255, cv2.THRESH_BINARY_INV)
-    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, ...)
-    # Analyze contours...
-    
-    # Method 3: Dark pixel clustering (example extension)
-    dark_pixels = np.sum(roi < 150)
-    if dark_pixels > threshold:
-        return True, True
-    
-    return False, False
-```
-
 ---
 
 ### Testing & Validation
@@ -430,9 +512,9 @@ for image_path, expected_allergens in test_cases:
 
 - **Processing Speed**: ~0.2-0.5 seconds per image (1600×2200px)
 - **Memory Usage**: ~50MB per image during processing
-- **Bottlenecks**: HoughCircles detection (can be optimized with smaller ROIs)
+- **Bottlenecks**: HoughCircles detection
 
-**Optimization Tips:**
+**Possible optimization:**
 - Process multiple images in parallel using multiprocessing
 - Reduce image resolution if checkbox size allows
 - Cache `form_layout` data to avoid repeated imports
@@ -466,16 +548,95 @@ return True, center_mean < 220  # Lower threshold
    cv2.imwrite(f"roi_{col_idx}_{row_idx}.png", checkbox_roi)
    ```
 
+#### Issue: Upside-Down Detection Fails
+
+**Solutions:**
+1. **Check templates exist:**
+   ```bash
+   ls -l solution/Templates/*.png
+   ```
+
+2. **Check match scores** in console - correct orientation should be > 0.7
+
+3. **Regenerate templates** from known good images:
+   ```python
+   import cv2
+   img = cv2.imread('warped_inputs/1.png')
+   cv2.imwrite('solution/Templates/backWarped.png', img)
+   upside = cv2.rotate(img, cv2.ROTATE_180)
+   cv2.imwrite('solution/Templates/backWarpedUpside.png', upside)
+   ```
+
+4. **Manual override with orientation:**
+   ```bash
+   # Normal orientation
+   python checkbox_classifier.py image.png --page 1
+   
+   # Upside-down orientation
+   python checkbox_classifier.py image.png --page 1 --upside-down
+   ```
+
+#### Issue: Wrong Page Detected
+
+**Solutions:**
+1. **Force specific page and orientation:**
+   ```bash
+   # Normal
+   python checkbox_classifier.py image.png --page 1 --debug
+   
+   # Upside-down
+   python checkbox_classifier.py image.png --page 1 --upside-down --debug
+   ```
+
+2. **Check templates** - Ensure they match your form layout:
+   ```bash
+   ls -l solution/Templates/
+   ```
+
+3. **Regenerate templates** if forms changed:
+   ```python
+   import cv2
+   img = cv2.imread('warped_inputs/1.png')
+   cv2.imwrite('solution/Templates/backWarped.png', img)
+   ```
+
+---
+
+### Multi-Page Workflow
+
+**Batch processing with auto-detection:**
+
+```bash
+for image in warped_inputs/*.png; do
+    python checkbox_classifier.py --json "$image" -o "outputs/$(basename $image .png).json"
+done
+```
+
+**Check detected page:**
+
+```python
+import json
+with open('output.json') as f:
+    data = json.load(f)
+    print(f"Page: {data['page']}, Allergens: {len(data['marked_allergens'])}")
+```
+
 ---
 
 ### Development Roadmap
 
+**Completed:**
+- [x] Multi-page form support (Page 1 and Page 2)
+- [x] Dynamic layout loading
+- [x] Page number in JSON output
+- [x] Manual page selection via `--page` flag
+- [x] Automatic page and orientation detection via template matching
+- [x] Auto-rotation of upside-down images
+
 **Potential Enhancements:**
 - [ ] Multi-page PDF processing
-- [ ] Confidence scores for each detection
 - [ ] Machine learning classifier (CNN) for robustness
 - [ ] Batch processing with progress tracking
-- [ ] Support for different form templates
-- [ ] OCR integration for allergen name verification
+- [ ] OCR integration
 
 ---
