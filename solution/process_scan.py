@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""
+Complete Allergen Form Processing Pipeline
+
+Processes raw scanned allergen forms from start to finish:
+1. Detects L-shaped corner markers
+2. Applies perspective warp to correct distortion
+3. Detects filled checkboxes
+4. Maps checkboxes to allergen names
+5. Outputs JSON results
+
+Usage:
+    python process_scan.py <input_image>                    # Process and output JSON to console
+    python process_scan.py <input_image> -o output.json     # Save JSON to file
+    python process_scan.py <input_image> --debug            # Save debug images
+    python process_scan.py <input_image> --page 1           # Force specific page
+    python process_scan.py <input_image> --save-warped warped.png  # Save warped image
+"""
+
+import sys
+import os
+import cv2
+import json
+import tempfile
+
+# Import pipeline components
+from main import detect_L_markers, warp_and_crop
+import checkbox_classifier
+
+
+def process_scan(input_path, output_json=None, debug=False, page_number=None, 
+                 force_upside_down=False, save_warped=None):
+    """
+    Args:
+        input_path: Path to raw scanned image
+        output_json: Path to save JSON output (None = print to console)
+        debug: Enable debug visualizations
+        page_number: Force specific page (1 or 2), None = auto-detect
+        force_upside_down: Force upside-down rotation (only with manual page)
+        save_warped: Path to save warped image (optional)
+        
+    Returns:
+        JSON string with detection results
+    """
+    
+    print(f"{'='*60}")
+    print(f"Processing: {input_path}")
+    print(f"{'='*60}")
+    
+    # Step 1: Load image
+    print("\n[1/3] Loading image...")
+    img = cv2.imread(input_path)
+    if img is None:
+        print(f"❌ Error: Could not load {input_path}")
+        sys.exit(1)
+    
+    print(f"  ✓ Image loaded: {img.shape[1]}x{img.shape[0]} pixels")
+    
+    # Step 2: Detect L-markers and warp
+    print("\n[2/3] Detecting L-markers and warping...")
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    corners = detect_L_markers(gray, debug=debug)
+    
+    if len(corners) != 4:
+        print(f"❌ Error: Could not detect all 4 L-markers (found {len(corners)})")
+        sys.exit(1)
+    
+    print(f"  ✓ Detected 4 corner markers")
+    
+    # Warp image
+    warped, cropped = warp_and_crop(img, corners)
+    print(f"  ✓ Warped to: {warped.shape[1]}x{warped.shape[0]} pixels")
+    
+    # Save warped image temporarily or to specified path
+    if save_warped:
+        warped_path = save_warped
+        cv2.imwrite(warped_path, warped)
+        print(f"  ✓ Saved warped image: {warped_path}")
+    else:
+        # Use temporary file
+        temp_fd, warped_path = tempfile.mkstemp(suffix='.png')
+        os.close(temp_fd)
+        cv2.imwrite(warped_path, warped)
+    
+    # Step 3: Detect checkboxes
+    print("\n[3/3] Detecting checkboxes...")
+    json_result = checkbox_classifier.detect_checkboxes(
+        warped_path, 
+        debug=debug, 
+        output_json=True,
+        page_number=page_number,
+        force_upside_down=force_upside_down
+    )
+    
+    # Clean up temporary file if used
+    if not save_warped:
+        try:
+            os.unlink(warped_path)
+        except:
+            pass
+    
+    # Parse and display results
+    result_data = json.loads(json_result)
+    print(f"\n{'='*60}")
+    print(f"Results:")
+    print(f"{'='*60}")
+    print(f"  Page: {result_data['page']}")
+    print(f"  Marked allergens: {result_data['total_marked']}")
+    
+    if result_data['total_marked'] > 0:
+        print(f"\n  Allergens:")
+        for allergen in result_data['marked_allergens']:
+            print(f"    • {allergen}")
+    
+    # Save or print JSON
+    if output_json:
+        with open(output_json, 'w', encoding='utf-8') as f:
+            f.write(json_result)
+        print(f"\n✓ JSON saved to: {output_json}")
+    else:
+        print(f"\n{'='*60}")
+        print("JSON output:")
+        print(f"{'='*60}")
+        print(json_result)
+    
+    print(f"\n{'='*60}")
+    print("✓ Processing complete!")
+    print(f"{'='*60}\n")
+    
+    return json_result
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] in ['-h', '--help']:
+        print(__doc__)
+        sys.exit(0)
+    
+    input_path = sys.argv[1]
+    
+    if not os.path.exists(input_path):
+        print(f"Error: File not found: {input_path}")
+        sys.exit(1)
+    
+    # Parse arguments
+    output_json = None
+    debug = "--debug" in sys.argv
+    page_number = None
+    force_upside_down = "--upside-down" in sys.argv
+    save_warped = None
+    
+    if "--page" in sys.argv:
+        page_idx = sys.argv.index("--page")
+        if page_idx + 1 < len(sys.argv):
+            try:
+                page_number = int(sys.argv[page_idx + 1])
+                if page_number not in [1, 2]:
+                    print(f"Error: Page number must be 1 or 2, got {page_number}")
+                    sys.exit(1)
+            except ValueError:
+                print(f"Error: Invalid page number: {sys.argv[page_idx + 1]}")
+                sys.exit(1)
+    
+    if "-o" in sys.argv:
+        o_idx = sys.argv.index("-o")
+        if o_idx + 1 < len(sys.argv):
+            output_json = sys.argv[o_idx + 1]
+    
+    if "--save-warped" in sys.argv:
+        sw_idx = sys.argv.index("--save-warped")
+        if sw_idx + 1 < len(sys.argv):
+            save_warped = sys.argv[sw_idx + 1]
+    
+    # Run pipeline
+    process_scan(
+        input_path,
+        output_json=output_json,
+        debug=debug,
+        page_number=page_number,
+        force_upside_down=force_upside_down,
+        save_warped=save_warped
+    )
