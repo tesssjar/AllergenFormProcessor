@@ -524,14 +524,7 @@ done
 
 **Process many images:**
 - Use command-line instead of GUI
-- Process in parallel if you have multiple cores
 - Store results in organized directory structure
-
-**Improve accuracy:**
-- Ensure good scan quality (300+ DPI recommended)
-- Use flatbed scanner for best results
-- Ensure good lighting (no shadows on form)
-- Keep forms flat during scanning
 
 ---
 
