@@ -1,9 +1,3 @@
-"""
-Form Layout Configuration for Allergen Test Forms
-
-This file contains the hardcoded layout positions for the allergen test form.
-"""
-
 # Column X boundaries (left_x, right_x) for each of 4 columns
 COLUMN_BOUNDS = [
     (40, 421),      # Column 0
@@ -11,6 +5,14 @@ COLUMN_BOUNDS = [
     (805, 1190),    # Column 2
     (1190, 1555),   # Column 3
 ]
+
+# Detection type per column: 'checkbox' or 'text'
+COLUMN_DETECTION_TYPE = {
+    0: 'checkbox',  # Column 0 - allergen checkboxes
+    1: 'checkbox',  # Column 1 - checkboxes
+    2: 'checkbox',  # Column 2 - checkboxes
+    3: 'checkbox',  # Column 3 - checkboxes
+}
 
 # Width of checkbox area from right edge of each column
 CHECKBOX_AREA_WIDTH = 77
@@ -20,7 +22,7 @@ CHECKBOX_AREA_WIDTH = 77
 ROW_MARGIN = 8
 
 # ============================================================================
-# ROW POSITIONS
+# ROW POSITIONS - rucne
 # ============================================================================
 
 ROW_POSITIONS = {

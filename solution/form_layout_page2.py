@@ -5,7 +5,18 @@ COLUMN_BOUNDS = [
     (421, 805),     
     (805, 1190),
     (1230, 1555),
+    (40, 1075)
 ]
+
+# Detection type per column: 'checkbox' or 'text'
+COLUMN_DETECTION_TYPE = {
+    0: 'checkbox',  # Column 0 - allergen checkboxes
+    1: 'checkbox',  # Column 1 - checkboxes
+    2: 'checkbox',  # Column 2 - checkboxes
+    3: 'checkbox',  # Column 3 - checkboxes
+    4: 'checkbox',  # Column 4 - checkboxes
+    5: 'text'       # Column 5 - text/form fields
+}
 
 # Width of checkbox area from right edge of each column
 CHECKBOX_AREA_WIDTH = 77
@@ -33,7 +44,11 @@ ROW_POSITIONS = {
     ],
     4: [  # Column 4
         837, 905, 940,
+    ],
+    5: [  # Column 4
+        250, 300, 360, 420, 510, 565,625, 685
     ]
+    
 }
 
 # ============================================================================

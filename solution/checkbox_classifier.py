@@ -31,11 +31,12 @@ ROW_POSITIONS = None
 ROW_MARGIN = None
 ALLERGEN_NAMES = None
 CATEGORY_MAPPING = None
+COLUMN_DETECTION_TYPE = None
 
 
 def load_layout(page_number=1):
     """Load the appropriate form layout based on page number."""
-    global COLUMN_BOUNDS, CHECKBOX_AREA_WIDTH, ROW_POSITIONS, ROW_MARGIN, ALLERGEN_NAMES, CATEGORY_MAPPING
+    global COLUMN_BOUNDS, CHECKBOX_AREA_WIDTH, ROW_POSITIONS, ROW_MARGIN, ALLERGEN_NAMES, CATEGORY_MAPPING, COLUMN_DETECTION_TYPE
     
     if page_number == 1:
         layout = page1_layout
@@ -50,6 +51,7 @@ def load_layout(page_number=1):
     ROW_MARGIN = layout.ROW_MARGIN
     ALLERGEN_NAMES = layout.ALLERGEN_NAMES
     CATEGORY_MAPPING = layout.CATEGORY_MAPPING
+    COLUMN_DETECTION_TYPE = layout.COLUMN_DETECTION_TYPE
     
     return page_number
 
@@ -159,7 +161,12 @@ def detect_checkboxes(image_path, debug=False, output_json=False, page_number=No
     marked_allergens = []
     debug_img = img.copy() if debug else None
     
+    # Only process columns configured for checkbox detection
     for col_idx in range(len(COLUMN_BOUNDS)):
+        # Skip if this column is configured for text detection
+        if COLUMN_DETECTION_TYPE.get(col_idx) == 'text':
+            continue
+            
         col_x1, col_x2 = COLUMN_BOUNDS[col_idx]
         checkbox_x1 = col_x2 - CHECKBOX_AREA_WIDTH
         row_starts = ROW_POSITIONS.get(col_idx, [])

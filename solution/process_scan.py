@@ -26,6 +26,7 @@ import tempfile
 # Import pipeline components
 from main import detect_L_markers, warp_and_crop
 import checkbox_classifier
+import text_detection
 
 
 def process_scan(input_path, output_json=None, debug=False, page_number=None, 
@@ -51,7 +52,7 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
     print("\n[1/3] Loading image...")
     img = cv2.imread(input_path)
     if img is None:
-        print(f"❌ Error: Could not load {input_path}")
+        print(f"Error: Could not load {input_path}")
         sys.exit(1)
     
     print(f"  ✓ Image loaded: {img.shape[1]}x{img.shape[0]} pixels")
@@ -62,7 +63,7 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
     corners = detect_L_markers(gray, debug=debug)
     
     if len(corners) != 4:
-        print(f"❌ Error: Could not detect all 4 L-markers (found {len(corners)})")
+        print(f"Error: Could not detect all 4 L-markers (found {len(corners)})")
         sys.exit(1)
     
     print(f"  ✓ Detected 4 corner markers")
@@ -92,6 +93,67 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
         force_upside_down=force_upside_down
     )
     
+    # Parse results
+    result_data = json.loads(json_result)
+    detected_page = result_data['page']
+    
+    # Step 4: Process text columns based on layout configuration
+    # Load the appropriate layout
+    if detected_page == 1:
+        import form_layout as layout
+    else:
+        import form_layout_page2 as layout
+    
+    # Check if layout has any text columns configured
+    text_columns = {
+        col_idx: col_type 
+        for col_idx, col_type in layout.COLUMN_DETECTION_TYPE.items() 
+        if col_type == 'text'
+    }
+    
+    if text_columns:
+        print(f"\n[4/4] Detecting text in {len(text_columns)} configured column(s)...")
+        
+        # Load the warped image for OCR
+        warped_img = cv2.imread(warped_path)
+        
+        result_data['text_detections'] = {}
+        
+        for col_idx in text_columns:
+            detected_texts = text_detection.detect_text_in_column(
+                warped_img,
+                layout.ROW_POSITIONS,
+                layout.COLUMN_BOUNDS,
+                col_idx,
+                layout.ROW_MARGIN
+            )
+            
+            result_data['text_detections'][str(col_idx)] = {
+                'rows': [
+                    {'row': row_idx, 'text': text}
+                    for row_idx, text in sorted(detected_texts.items())
+                ]
+            }
+            
+            print(f"  ✓ Column {col_idx}: Detected text in {len(detected_texts)} rows")
+        
+        # Create debug visualization if requested
+        if debug:
+            # Visualize the last text column for debugging
+            last_text_col = max(text_columns.keys())
+            last_texts = {
+                row['row']: row['text'] 
+                for row in result_data['text_detections'][str(last_text_col)]['rows']
+            }
+            text_detection.visualize_text_detection(
+                warped_img,
+                layout.ROW_POSITIONS,
+                layout.COLUMN_BOUNDS,
+                last_texts,
+                column_idx=last_text_col,
+                output_path='text_detection_debug.png'
+            )
+    
     # Clean up temporary file if used
     if not save_warped:
         try:
@@ -99,8 +161,10 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
         except:
             pass
     
-    # Parse and display results
-    result_data = json.loads(json_result)
+    # Serialize updated result
+    json_result = json.dumps(result_data, indent=2, ensure_ascii=False)
+    
+    # Display results
     print(f"\n{'='*60}")
     print(f"Results:")
     print(f"{'='*60}")
@@ -111,6 +175,14 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
         print(f"\n  Allergens:")
         for allergen in result_data['marked_allergens']:
             print(f"    • {allergen}")
+    
+    # Display text detections if any were found
+    if 'text_detections' in result_data and result_data['text_detections']:
+        print(f"\n  Detected Text Fields:")
+        for col_idx, col_data in result_data['text_detections'].items():
+            print(f"\n  Column {col_idx}:")
+            for row_data in col_data['rows']:
+                print(f"    Row {row_data['row']}: {row_data['text']}")
     
     # Save or print JSON
     if output_json:

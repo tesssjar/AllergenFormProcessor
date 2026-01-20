@@ -178,7 +178,6 @@ class AllergenProcessorUI:
         self.results_text.config(state="disabled")
         self.process_btn.config(state="disabled")
         self.status_var.set("Ready")
-        self.progress_var.set("Ready")
         self.page_var.set("auto")
         self.orientation_var.set("auto")
         self.debug_var.set(False)
@@ -260,6 +259,23 @@ class AllergenProcessorUI:
             else:
                 results_text += "No allergens detected.\n"
             
+            # Display text detections if any were found
+            if 'text_detections' in result_data and result_data['text_detections']:
+                results_text += "\n" + "=" * 60 + "\n"
+                results_text += "Detected Text Fields:\n"
+                results_text += "=" * 60 + "\n"
+                
+                # Iterate through all text columns
+                for col_idx, col_data in result_data['text_detections'].items():
+                    results_text += f"\nColumn {col_idx}:\n"
+                    results_text += "-" * 40 + "\n"
+                    
+                    if col_data['rows']:
+                        for row_data in col_data['rows']:
+                            results_text += f"Row {row_data['row']}: {row_data['text']}\n"
+                    else:
+                        results_text += "No text detected.\n"
+            
             results_text += "\n" + "=" * 60 + "\n"
             results_text += "JSON Output:\n"
             results_text += "=" * 60 + "\n"
@@ -267,7 +283,6 @@ class AllergenProcessorUI:
             
             # Update UI in main thread
             self.root.after(0, lambda: self.update_results(results_text))
-            self.root.after(0, lambda: self.progress_var.set("✓ Complete"))
             
             status_msg = f"✓ Processed successfully. Found {result_data['total_marked']} allergens."
             self.root.after(0, lambda: self.status_var.set(status_msg))
@@ -275,7 +290,6 @@ class AllergenProcessorUI:
         except Exception as e:
             error_msg = f"Error during processing:\n{str(e)}"
             self.root.after(0, lambda: self.update_results(error_msg))
-            self.root.after(0, lambda: self.progress_var.set("✗ Error"))
             self.root.after(0, lambda: messagebox.showerror("Processing Error", str(e)))
             self.root.after(0, lambda: self.status_var.set(f"Error: {str(e)}"))
         

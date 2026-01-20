@@ -97,14 +97,35 @@ Results will be displayed in the terminal.
    ```
    Should show Python 3.7 or higher.
 
-2. **Install required packages**:
+2. **Tesseract OCR** - Required for text detection in Page 2 forms:
+   
+   **macOS:**
    ```bash
-   pip install opencv-python numpy pillow
+   brew install tesseract tesseract-lang
+   ```
+   
+   **Ubuntu/Debian:**
+   ```bash
+   sudo apt-get install tesseract-ocr tesseract-ocr-ces tesseract-ocr-eng
+   ```
+   
+   **Windows:**
+   - Download installer from: https://github.com/UB-Mannheim/tesseract/wiki
+   - Install and add to PATH
+
+3. **Install required Python packages**:
+   ```bash
+   pip install opencv-python numpy pillow pytesseract
+   ```
+   
+   Or use the requirements file:
+   ```bash
+   pip install -r requirements.txt
    ```
 
-3. **Verify installation**:
+4. **Verify installation**:
    ```bash
-   python3 -c "import cv2, numpy, PIL; print('All packages installed!')"
+   python3 -c "import cv2, numpy, PIL, pytesseract; print('All packages installed!')"
    ```
 
 ### Download the Project
@@ -328,6 +349,7 @@ done
 
 ### JSON Structure
 
+**Page 1 (Back - Allergens only):**
 ```json
 {
   "marked_allergens": [
@@ -335,7 +357,25 @@ done
     "Category2: allergen3, allergen4"
   ],
   "total_marked": 2,
-  "page": 2
+  "page": 1
+}
+```
+
+**Page 2 (Front - Allergens + Text Detection):**
+```json
+{
+  "marked_allergens": [
+    "Category1: allergen1, allergen2"
+  ],
+  "total_marked": 1,
+  "page": 2,
+  "text_detections": {
+    "column": 4,
+    "rows": [
+      {"row": 0, "text": "AlaTOP-inhalační"},
+      {"row": 1, "text": "Fp5 - potraviny 5"}
+    ]
+  }
 }
 ```
 
@@ -343,6 +383,11 @@ done
 - `marked_allergens` - Array of detected allergen groups
 - `total_marked` - Count of marked groups
 - `page` - Which form page was detected (1 or 2)
+- `text_detections` - (Page 2 only) OCR results from last column
+  - `column` - Column index (4 = rightmost column)
+  - `rows` - Array of detected text per row
+    - `row` - Row index
+    - `text` - OCR-detected text
 
 ### Console Output
 
@@ -367,6 +412,9 @@ Page detection: Page 2 (normal) (confidence: 1.000)
 Auto-detected: Page 2 (normal)
 Filled checkboxes: 7
 
+[4/4] Detecting text in last column (Page 2)...
+  ✓ Detected text in 2 rows
+
 ============================================================
 Results:
 ============================================================
@@ -377,6 +425,10 @@ Results:
     • H1 domácí prach, D1 Derm. pteron., D2 Derm. farinae, I6 šváb
     • F3 treska, F24 kreveta, F37 slávka, F40 tuňák, F41 losos
     ...
+  
+  Text in column 4:
+    Row 0: AlaTOP-inhalační
+    Row 1: Fp5 - potraviny 5
 ```
 
 ### Generated Files
@@ -387,6 +439,7 @@ Results:
 **With --debug:**
 - `annotated_corners_Ldetect.png` - Shows L-marker detection
 - `row_splits_debug.png` - Checkbox detection visualization
+- `text_detection_debug.png` - (Page 2 only) OCR regions visualization
 
 **With --save-warped:**
 - Custom filename or `{input}_warped.png` - Corrected image
