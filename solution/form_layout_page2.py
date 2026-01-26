@@ -19,7 +19,7 @@ COLUMN_DETECTION_TYPE = {
 }
 
 # Width of checkbox area from right edge of each column
-CHECKBOX_AREA_WIDTH = 77
+CHECKBOX_AREA_WIDTH = 90
 
 # Vertical margin to add above and below each row for better checkbox detection
 ROW_MARGIN = 8

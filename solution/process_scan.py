@@ -96,6 +96,7 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
     # Parse results
     result_data = json.loads(json_result)
     detected_page = result_data['page']
+    is_upside_down = result_data.get('is_upside_down', False)
     
     # Step 4: Process text columns based on layout configuration
     # Load the appropriate layout
@@ -116,6 +117,11 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
         
         # Load the warped image for OCR
         warped_img = cv2.imread(warped_path)
+        
+        # Rotate if the page was detected as upside-down
+        if is_upside_down:
+            warped_img = cv2.rotate(warped_img, cv2.ROTATE_180)
+            print("  Rotated image 180° for text detection")
         
         result_data['text_detections'] = {}
         

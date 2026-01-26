@@ -12,93 +12,172 @@ import pytesseract
 from pytesseract import Output
 
 
+def is_valid_text(text, min_conf=0):
+    """Check if detected text is likely valid and not garbage."""
+    if not text or len(text.strip()) == 0:
+        return False
+    
+    text = text.strip()
+    
+    # Count character types
+    alnum_count = sum(1 for c in text if c.isalnum())
+    alpha_count = sum(1 for c in text if c.isalpha())
+    space_count = sum(1 for c in text if c.isspace())
+    special_count = len(text) - alnum_count - space_count
+    
+    # Must have at least one alphanumeric
+    if alnum_count < 1:
+        return False
+    
+    # Reject if special chars dominate
+    if special_count > alnum_count * 0.5:
+        return False
+    
+    # Garbage patterns
+    garbage = ['|||', '___', '...', ',,,', '>>>', '<<<', '===', 
+               'lll', 'III', '111', 'ooo', 'OOO', '000', 'iii',
+               '!!!', '???', '///', '---', '***', '###', '@@@',
+               '((', '))', '[[', ']]', '{{', '}}', '""', "''"]
+    for g in garbage:
+        if g in text:
+            return False
+    
+    # Reject if one char dominates (>50% of non-space)
+    text_no_space = text.replace(' ', '')
+    if len(text_no_space) >= 3:
+        from collections import Counter
+        counts = Counter(text_no_space)
+        if counts.most_common(1)[0][1] > len(text_no_space) * 0.5:
+            return False
+    
+    # Single char rejection
+    if len(text) == 1 and not text.isalnum():
+        return False
+    
+    # Two char - must have letter or digit
+    if len(text) <= 2 and alpha_count == 0 and text not in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']:
+        return False
+    
+    return True
+
+
 def detect_text_in_column(image, row_positions, column_bounds, column_idx, row_margin=0):
     """
     Detect text in each row of a specified column using OCR.
-    
-    Args:
-        image: Warped and oriented image (BGR or grayscale)
-        row_positions: Dictionary of row Y-positions per column (from layout)
-        column_bounds: List of (x1, x2) tuples for each column
-        column_idx: Index of the column to process
-        row_margin: Vertical margin to add above/below each row
-        
-    Returns:
-        Dictionary mapping row_idx to detected text:
-        {
-            0: "detected text from row 0",
-            1: "detected text from row 1",
-            ...
-        }
     """
-    # Convert to grayscale if needed
     if len(image.shape) == 3:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     else:
         gray = image.copy()
     
-    height = gray.shape[0]
-    
-    # Get column boundaries
+    height, width = gray.shape
     col_x1, col_x2 = column_bounds[column_idx]
+    col_x1 = max(0, col_x1)
+    col_x2 = min(width, col_x2)
     
-    # Get row positions for this column
     row_starts = row_positions.get(column_idx, [])
-    
     if not row_starts:
-        print(f"Warning: No row positions found for column {column_idx}")
         return {}
     
     detected_texts = {}
     
-    # Process each row
     for row_idx, y_start in enumerate(row_starts):
-        # Determine row end
         if row_idx + 1 < len(row_starts):
             y_end = row_starts[row_idx + 1]
         else:
-            y_end = min(y_start + 35, height)  # Default row height
+            y_end = min(y_start + 55, height)
         
-        # Add margin
-        y1 = max(0, y_start - row_margin)
-        y2 = min(height, y_end + row_margin)
+        # Add margin for better capture
+        y1 = max(0, y_start - 2)
+        y2 = min(height, y_end + 2)
         
-        if y2 <= y1:
+        if y2 <= y1 or col_x2 <= col_x1:
             continue
         
-        # Extract ROI for this row
         roi = gray[y1:y2, col_x1:col_x2]
         
-        # Skip if ROI is too small
         if roi.shape[0] < 5 or roi.shape[1] < 15:
             continue
         
-        # preprocessing
-        # 1. Denoise
-        roi_denoised = cv2.fastNlMeansDenoising(roi, h=10)
+        # Skip only completely empty rows
+        if np.std(roi) < 3:
+            continue
         
-        # 2. Adaptive threshold
-        roi_binary = cv2.adaptiveThreshold(
-            roi_denoised, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-            cv2.THRESH_BINARY, 11, 2
-        )
+        # Scale up for OCR
+        scale = 4.0
+        roi_scaled = cv2.resize(roi, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         
-        # Try multiple PSM modes to catch all text
-        best_text = ""
-        for psm in [6, 7, 11]:  # Block, line, sparse text
-            text = pytesseract.image_to_string(
-                roi_binary, 
-                lang='ces',
-                config=f'--psm {psm}'
-            ).strip()
+        all_results = []
+        
+        # Multiple preprocessing approaches
+        def try_ocr(img, name=""):
+            results = []
+            for psm in [7, 6, 8]:  # line, block, word
+                try:
+                    text = pytesseract.image_to_string(
+                        img, lang='ces',
+                        config=f'--psm {psm} --oem 3'
+                    ).strip()
+                    if text:
+                        text = ' '.join(text.replace('\n', ' ').split())
+                        if is_valid_text(text):
+                            results.append(text)
+                except:
+                    pass
+            return results
+        
+        # 1. Raw grayscale (often best for handwriting)
+        all_results.extend(try_ocr(roi_scaled, 'raw'))
+        
+        # 2. Simple Otsu
+        blur = cv2.GaussianBlur(roi_scaled, (3, 3), 0)
+        _, otsu = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        all_results.extend(try_ocr(otsu, 'otsu'))
+        
+        # 3. Adaptive Gaussian
+        blur2 = cv2.GaussianBlur(roi_scaled, (5, 5), 0)
+        adaptive = cv2.adaptiveThreshold(blur2, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                         cv2.THRESH_BINARY, 41, 12)
+        all_results.extend(try_ocr(adaptive, 'adaptive'))
+        
+        # 4. CLAHE enhancement
+        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+        enhanced = clahe.apply(roi_scaled)
+        all_results.extend(try_ocr(enhanced, 'clahe'))
+        
+        # 5. Strong contrast
+        contrast = cv2.convertScaleAbs(roi_scaled, alpha=2.5, beta=-80)
+        all_results.extend(try_ocr(contrast, 'contrast'))
+        
+        # 6. Low threshold for light ink
+        _, low = cv2.threshold(roi_scaled, 130, 255, cv2.THRESH_BINARY)
+        all_results.extend(try_ocr(low, 'low_thresh'))
+        
+        # 7. Bilateral filter (preserves edges)
+        bilateral = cv2.bilateralFilter(roi_scaled, 9, 75, 75)
+        _, bilateral_otsu = cv2.threshold(bilateral, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        all_results.extend(try_ocr(bilateral_otsu, 'bilateral'))
+        
+        # 8. Morphological opening to clean noise
+        _, morph = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        kernel = np.ones((2, 2), np.uint8)
+        morph = cv2.morphologyEx(morph, cv2.MORPH_OPEN, kernel)
+        all_results.extend(try_ocr(morph, 'morph'))
+        
+        # Pick best result
+        if all_results:
+            # Deduplicate
+            seen = set()
+            unique = []
+            for r in all_results:
+                r_lower = r.lower().strip()
+                if r_lower not in seen:
+                    seen.add(r_lower)
+                    unique.append(r)
             
-            # Keep the longest result
-            if len(text) > len(best_text):
-                best_text = text
-        
-        # Store any non-empty text
-        if best_text:
-            detected_texts[row_idx] = best_text
+            # Prefer longer results (more content)
+            unique.sort(key=len, reverse=True)
+            detected_texts[row_idx] = unique[0]
     
     return detected_texts
 

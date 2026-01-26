@@ -1,47 +1,160 @@
 import cv2
 import numpy as np
 import os
-import math
+
+
+def find_L_corner_point(roi, corner_type):
+    """
+    Find the exact corner point where L-shape lines meet.
+    Uses distance-weighted intensity to prefer dark areas closer to the image corner.
+    """
+    h, w = roi.shape
+    
+    # Step 1: Create distance weight map - prefer points closer to the corner
+    # Create coordinate grids
+    y_coords, x_coords = np.mgrid[0:h, 0:w].astype(np.float32)
+    
+    # Define the target corner position based on corner type
+    if corner_type == 'TL':
+        target_x, target_y = 0, 0
+    elif corner_type == 'TR':
+        target_x, target_y = w - 1, 0
+    elif corner_type == 'BR':
+        target_x, target_y = w - 1, h - 1
+    elif corner_type == 'BL':
+        target_x, target_y = 0, h - 1
+    
+    # Calculate distance from each pixel to the target corner
+    dist_from_corner = np.sqrt((x_coords - target_x)**2 + (y_coords - target_y)**2)
+    max_dist = np.sqrt(w**2 + h**2)
+    
+    # Create weight map: higher weight for pixels closer to corner (inverted distance)
+    # Use exponential decay for stronger preference toward corner
+    corner_weight = np.exp(-2.0 * dist_from_corner / max_dist)
+    
+    # Step 2: Blur the image heavily to smooth out small dark elements
+    blurred = cv2.GaussianBlur(roi, (31, 31), 0)
+    blurred = cv2.GaussianBlur(blurred, (31, 31), 0)
+    
+    # Invert so dark areas become high values
+    inverted = 255 - blurred
+    
+    # Apply corner weight - multiply inverted intensity by corner preference
+    weighted = inverted.astype(np.float32) * corner_weight
+    
+    # Find the maximum (darkest area closest to corner)
+    _, _, _, max_loc = cv2.minMaxLoc(weighted)
+    min_loc = max_loc  # This is now our best candidate
+    
+    # Step 3: Create a smaller ROI around the detected point for precise corner detection
+    margin = 50
+    x1 = max(0, min_loc[0] - margin)
+    y1 = max(0, min_loc[1] - margin)
+    x2 = min(w, min_loc[0] + margin)
+    y2 = min(h, min_loc[1] + margin)
+    
+    small_roi = roi[y1:y2, x1:x2]
+    if small_roi.size == 0:
+        return min_loc
+    
+    # Step 4: Binarize and find the L-shape contour
+    _, binary = cv2.threshold(small_roi, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    
+    if not contours:
+        # Fallback: return weighted darkest point
+        return min_loc
+    
+    # Find the largest contour (likely the L-shape)
+    largest_contour = max(contours, key=cv2.contourArea)
+    
+    if cv2.contourArea(largest_contour) < 50:
+        # Too small, use weighted point
+        return min_loc
+    
+    # Step 5: Find the corner point of the L-shape based on corner type
+    contour_points = largest_contour.reshape(-1, 2)
+    
+    if corner_type == 'TL':
+        corner_pt = min(contour_points, key=lambda p: p[0] + p[1])
+    elif corner_type == 'TR':
+        corner_pt = max(contour_points, key=lambda p: p[0] - p[1])
+    elif corner_type == 'BR':
+        corner_pt = max(contour_points, key=lambda p: p[0] + p[1])
+    elif corner_type == 'BL':
+        corner_pt = max(contour_points, key=lambda p: p[1] - p[0])
+    
+    # Convert back to original ROI coordinates
+    return (x1 + int(corner_pt[0]), y1 + int(corner_pt[1]))
+
 
 def detect_L_markers(gray, debug=False):
+    """
+    Detect L-shaped corner markers using intensity-based detection.
+    Searches in corner regions to find the L-shaped markers (darkest points).
+    
+    Args:
+        gray: Grayscale image
+        debug: Enable debug visualization
+        
+    Returns:
+        List of 4 corner points [TL, TR, BR, BL] or empty list if detection fails
+    """
     h, w = gray.shape
-
-    corner_regions = [
-        (0, 0, w // 5, h // 5),
-        (w * 4 // 5, 0, w, h // 5),
-        (w * 4 // 5, h * 4 // 5, w, h),
-        (0, h * 4 // 5, w // 5, h)
+    
+    # Define corner regions - 1/6 of image dimensions, focused on actual corners
+    margin_x = w // 8
+    margin_y = h // 8
+    
+    initial_regions = [
+        (0, 0, margin_x, margin_y),                    # Top-left
+        (w - margin_x, 0, w, margin_y),                # Top-right
+        (w - margin_x, h - margin_y, w, h),            # Bottom-right
+        (0, h - margin_y, margin_x, h)                 # Bottom-left
     ]
-
+    
+    corner_names = ['TL', 'TR', 'BR', 'BL']
     corners = []
-
-    for i, (x1, y1, x2, y2) in enumerate(corner_regions):
-        corner_roi = gray[y1:y2, x1:x2]
-        if corner_roi.size == 0:
+    refined_regions = []
+    
+    for corner_name, (x1, y1, x2, y2) in zip(corner_names, initial_regions):
+        roi = gray[y1:y2, x1:x2]
+        if roi.size == 0:
             continue
-
-        blurred = cv2.GaussianBlur(corner_roi, (25, 25), 0)
-
-        min_val, _, min_loc, _ = cv2.minMaxLoc(blurred)
-
-        global_x = x1 + min_loc[0]
-        global_y = y1 + min_loc[1]
-        corners.append((global_x, global_y))
-
+        
+        # Find the exact L-corner point
+        local_pt = find_L_corner_point(roi, corner_name)
+        
+        # Convert to global coordinates
+        corner_x = x1 + local_pt[0]
+        corner_y = y1 + local_pt[1]
+        
+        corners.append((corner_x, corner_y))
+        refined_regions.append((x1, y1, x2, y2))
+    
     if len(corners) == 4:
-        corners = sorted(corners, key=lambda p: (p[1], p[0]))
-        tl, tr = sorted(corners[:2], key=lambda p: p[0])
-        bl, br = sorted(corners[2:], key=lambda p: p[0])
-
+        # Sort corners: TL, TR, BR, BL based on position
+        corners_sorted = sorted(zip(corners, refined_regions), key=lambda p: (p[0][1], p[0][0]))
+        top_corners = sorted(corners_sorted[:2], key=lambda p: p[0][0])
+        bottom_corners = sorted(corners_sorted[2:], key=lambda p: p[0][0])
+        
+        tl, tr = top_corners[0][0], top_corners[1][0]
+        bl, br = bottom_corners[0][0], bottom_corners[1][0]
+        
+        final_corners = [tl, tr, br, bl]
+        final_regions = [top_corners[0][1], top_corners[1][1], bottom_corners[1][1], bottom_corners[0][1]]
+        
         if debug:
-            visualize_detection(gray, [tl, tr, br, bl], corner_regions)
-
-        return [tl, tr, br, bl]
+            visualize_detection(gray, final_corners, final_regions)
+        
+        return final_corners
     else:
         print("⚠️ Warning: Could not detect all 4 corners")
         return []
 
+
 def visualize_detection(gray, corners, corner_regions):
+    """Save debug visualization of detected corners."""
     dbg = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
     for x1, y1, x2, y2 in corner_regions:
@@ -56,7 +169,9 @@ def visualize_detection(gray, corners, corner_regions):
     cv2.imwrite("annotated_corners_Ldetect.png", dbg)
     print("✅ Saved debug image: annotated_corners_Ldetect.png")
 
+
 def warp_and_crop(img, corners, output_size=(1600, 2200)):
+    """Warp image using detected corners and crop to content."""
     if len(corners) != 4:
         raise ValueError("Need 4 corner points for warping")
 
@@ -82,11 +197,9 @@ def warp_and_crop(img, corners, output_size=(1600, 2200)):
     return warped, cropped
 
 
-
 if __name__ == "__main__":
-    input_path = "SCANS/3/5.jpg"
-    out_annot = "annotated_L_corners.png"
-    out_warped = "warped_inputs/7.png"
+    input_path = "SCANS/frontNew5.png"
+    out_warped = "warped_inputs/13.png"
     out_cropped = "cropped_output.png"
 
     img = cv2.imread(input_path)
@@ -99,12 +212,8 @@ if __name__ == "__main__":
     if len(corners) == 4:
         warped, cropped = warp_and_crop(img, corners)
         cv2.imwrite(out_warped, warped)
-
         cv2.imwrite(out_cropped, cropped)
         print(f"✅ Saved warped image as {out_warped}")
         print(f"✅ Saved cropped tight image as {out_cropped}")
     else:
         print("❌ Could not detect all 4 L corners properly.")
-
-    # test
-    img = cv2.imread("warped_output.png")

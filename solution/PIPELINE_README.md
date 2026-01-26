@@ -4,11 +4,13 @@
 
 `process_scan.py` is a complete end-to-end pipeline that processes raw scanned allergen forms:
 
-1. **L-marker detection** - Finds corner registration markers
+1. **L-marker detection** - Finds corner registration markers using distance-weighted intensity
 2. **Perspective warp** - Corrects distortion and aligns the form
-3. **Checkbox detection** - Identifies filled checkboxes
-4. **Allergen mapping** - Maps checkboxes to allergen names
-5. **JSON output** - Returns structured results
+3. **Page & orientation detection** - Auto-detects page number and upside-down state
+4. **Checkbox detection** - Identifies filled checkboxes
+5. **Text detection** - OCR for configured text columns (Page 2)
+6. **Allergen mapping** - Maps checkboxes to allergen names
+7. **JSON output** - Returns structured results
 
 ## Usage
 
@@ -16,7 +18,7 @@
 
 Process a scan and output JSON to console:
 ```bash
-c
+python process_scan.py SCANS/frontNew4.png
 ```
 
 ### Save JSON to File
@@ -35,6 +37,7 @@ python process_scan.py SCANS/frontNew4.png --debug
 Debug files created:
 - `annotated_corners_Ldetect.png` - Shows detected L-markers
 - `row_splits_debug.png` - Shows checkbox detection regions
+- `text_detection_debug.png` - Shows text detection regions (Page 2 only)
 
 ### Save Warped Image
 
@@ -82,9 +85,51 @@ JSON structure:
     "F3 treska, F24 kreveta, F37 slávka, F40 tuňák, F41 losos"
   ],
   "total_marked": 2,
-  "page": 2
+  "page": 2,
+  "is_upside_down": false,
+  "text_detections": {
+    "5": {
+      "rows": [
+        {"row": 0, "text": "AlaTOP-inhalační"},
+        {"row": 1, "text": "Fp5 - potraviny 5"}
+      ]
+    }
+  }
 }
 ```
+
+## Pipeline Details
+
+### L-Marker Detection (main.py)
+
+Uses a two-stage approach to find corner markers:
+
+1. **Distance-weighted intensity search**:
+   - Searches 1/8 of image dimensions in each corner
+   - Creates weight map preferring pixels closer to actual corner
+   - Uses heavy Gaussian blur (31×31, applied twice) to ignore small dark elements
+   - Combines inverted intensity with corner weight to find L-marker
+
+2. **Precise corner point detection**:
+   - Extracts small ROI around detected area
+   - Binarizes with Otsu threshold
+   - Finds largest contour (the L-shape)
+   - Locates exact corner point based on corner type:
+     - TL: minimum (x + y)
+     - TR: maximum (x - y)
+     - BR: maximum (x + y)
+     - BL: maximum (y - x)
+
+### Text Detection (text_detection.py)
+
+For columns configured as `'text'` type in layout:
+
+1. **Multi-method OCR**: Tries 8 preprocessing methods × 3 PSM modes
+2. **Preprocessing methods**: Raw, Otsu, Adaptive, CLAHE, Contrast, Low threshold, Bilateral, Morphological
+3. **Garbage filtering**: Rejects patterns like `|||`, `lll`, repeated characters
+4. **Orientation handling**: Rotates image 180° if detected as upside-down
+
+See `TEXT_DETECTION.md` for full documentation.
 
 ## Example Output
 
@@ -101,14 +146,13 @@ Processing: SCANS/frontNew4.png
   ✓ Warped to: 1600x2200 pixels
 
 [3/3] Detecting checkboxes...
-Page detection: Page 2 (normal) (confidence: 1.000)
-  Page 1 normal: 0.134
-  Page 1 upside: 0.052
-  Page 2 normal: 1.000
-  Page 2 upside: 0.076
 Auto-detected: Page 2 (normal)
 Saved: checkbox_detection_result.png
 Filled checkboxes: 7
+
+[4/4] Detecting text in 1 configured column(s)...
+  Rotated image 180° for text detection  (if upside-down)
+  ✓ Column 5: Detected text in 4 rows
 
 ============================================================
 Results:
@@ -121,6 +165,12 @@ Results:
     • F3 treska, F24 kreveta, F37 slávka, F40 tuňák, F41 losos
     ...
 
+  Detected Text Fields:
+
+  Column 5:
+    Row 0: AlaTOP-inhalační
+    Row 1: Fp5 - potraviny 5
+
 ============================================================
 ✓ Processing complete!
 ============================================================
@@ -131,8 +181,11 @@ Results:
 - Python 3
 - OpenCV (`cv2`)
 - NumPy
+- pytesseract (for text detection)
+- tesseract-ocr with Czech language pack
 - `main.py` (L-marker detection and warping)
 - `checkbox_classifier.py` (checkbox detection)
+- `text_detection.py` (OCR text detection)
 - `form_layout.py` and `form_layout_page2.py` (layout configurations)
 - `Templates/` directory with reference images
 
@@ -143,11 +196,13 @@ Raw Scan (JPEG/PNG)
         ↓
 [1] Load Image
         ↓
-[2] Detect L-Markers → Find 4 corners → Perspective Warp
+[2] Detect L-Markers (distance-weighted) → Find 4 corners → Perspective Warp
         ↓
 Warped Image (1600x2200)
         ↓
 [3] Auto-detect Page & Orientation → Detect Checkboxes → Map to Allergens
+        ↓
+[4] If text columns configured → Rotate if upside-down → OCR Detection
         ↓
 JSON Output
 ```

@@ -229,7 +229,8 @@ def detect_checkboxes(image_path, debug=False, output_json=False, page_number=No
         return json.dumps({
             "marked_allergens": marked_allergens,
             "total_marked": len(marked_allergens),
-            "page": page_number
+            "page": page_number,
+            "is_upside_down": needs_rotation
         }, ensure_ascii=False, indent=2)
     
     return results

@@ -4,80 +4,109 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 ## Big picture
 
-- This project is a small image-processing pipeline for scanned forms (see `SCANS/`).
-- Two primary stages are implemented in `solution/`:
-  - `main.py`: Detects four L-shaped registration markers in the image corners, performs a perspective warp (`warp_and_crop`) and writes outputs to `warped_inputs/` and `cropped_output.png`.
-  - `checkbox_classifier.py`: Scans a warped image, splits it into 4 vertical columns, and detects filled checkboxes using thresholding and contour heuristics.
-- Data flow: raw scans → L-marker detection (`main.py`) → warped/cropped images → checkbox detection (`solution/checkbox_classifier.py`).
+- This project is an image-processing pipeline for scanned allergen forms.
+- Three primary stages are implemented in `solution/`:
+  - `main.py`: Detects four L-shaped registration markers using distance-weighted intensity, performs perspective warp.
+  - `checkbox_classifier.py`: Detects page type, orientation, and filled checkboxes.
+  - `text_detection.py`: OCR for text columns (Page 2) using multi-method preprocessing.
+- Full pipeline: `process_scan.py` orchestrates everything and outputs JSON.
+- Data flow: raw scans → L-marker detection → warped images → checkbox detection → text detection (if configured) → JSON output.
 
 ## How to run (developer-focused)
 
-- Create a Python 3 venv and install minimal dependencies:
+- Create a Python 3 venv and install dependencies:
 
   ```bash
   python3 -m venv .venv
   source .venv/bin/activate
-  pip install opencv-python numpy matplotlib
+  pip install opencv-python numpy matplotlib pytesseract
   ```
 
-- Run the warp example (hard-coded paths in `main.py`):
+- Install Tesseract OCR with Czech language:
+  ```bash
+  # macOS
+  brew install tesseract tesseract-lang
+  
+  # Ubuntu
+  sudo apt-get install tesseract-ocr tesseract-ocr-ces
+  ```
+
+- Run the full pipeline:
 
   ```bash
-  python3 solution/main.py
+  python3 solution/process_scan.py solution/SCANS/1/1.jpg --debug
   ```
 
-- Run the checkbox detector (it expects a warped image at `warped_inputs/7.png` by default):
-
+- Run with UI:
   ```bash
-  python3 solution/checkbox_classifier.py
+  cd solution && ./run_ui.sh
   ```
-
-Notes: both scripts use hard-coded example paths. Adjust `input_path` / `image_path` variables in the `__main__` block for custom runs.
 
 ## Project-specific conventions & patterns
 
-- Corner detection: `detect_L_markers(gray, debug=False)` in `main.py` searches four corner regions (each corner = ~1/5 of width/height). It selects the darkest point via `cv2.minMaxLoc` and returns TL, TR, BR, BL in that order.
-- Warping: `warp_and_crop(img, corners, output_size=(1600,2200))` uses those four points to compute a perspective transform and then crops to the bounding rect of non-white pixels (threshold 250 → binary inverted).
-- Checkbox columns: `checkbox_classifier.py` splits the image into exactly 4 columns (width // 4). For each column it examines only the rightmost ~102px of the column (see `checkbox_area_left = right - 102`).
-- Contour heuristics: the checkbox detector accepts contours with area between ~12 and 450, aspect ratio between 0.45 and 1.9, and position roughly away from column edges. These numeric thresholds are project-specific — change carefully and validate with debug images.
-- Filled-box decision: uses Otsu thresholding on the ROI and a `fill_ratio` threshold (0.15–0.18) combined with mean intensity and stddev tests in `is_likely_filled`.
+### Corner Detection (main.py)
+
+- `detect_L_markers(gray, debug=False)` uses two-stage detection:
+  1. **Distance-weighted search**: Creates weight map preferring pixels closer to image corners, applies heavy blur (31×31 twice), finds darkest weighted point.
+  2. **Precise corner finding**: Binarizes small ROI, finds L-shape contour, locates exact corner point using formulas (TL: min x+y, TR: max x-y, BR: max x+y, BL: max y-x).
+- Search regions: 1/8 of image dimensions per corner.
+- Returns corners in order: TL, TR, BR, BL.
+
+### Checkbox Detection (checkbox_classifier.py)
+
+- Columns configured via `COLUMN_DETECTION_TYPE` in layout files.
+- Returns JSON with `is_upside_down` flag for text detection.
+
+### Text Detection (text_detection.py)
+
+- `detect_text_in_column()` tries 8 preprocessing methods × 3 PSM modes.
+- Methods: Raw, Otsu, Adaptive Gaussian, CLAHE, Strong contrast, Low threshold, Bilateral filter, Morphological.
+- PSM modes: 7 (line), 6 (block), 8 (word).
+- Scale: 4.0x upscaling for better OCR.
+- Picks longest valid result after garbage filtering.
+
+### Orientation Handling (process_scan.py)
+
+- `checkbox_classifier` returns `is_upside_down` in JSON.
+- `process_scan.py` rotates image 180° before text detection if upside-down.
 
 ## Debugging aids & observable outputs
 
-- Both modules include debug modes that save/visualize images:
-  - `main.py` when `debug=True` saves `annotated_corners_Ldetect.png` and writes warped/cropped outputs (`warped_inputs/*`, `cropped_output.png`).
-  - `checkbox_classifier.py` when `debug=True` opens Matplotlib windows (uses `TkAgg`) and writes `MARKED_CHECKBOXES.png`.
-- If running headless (CI or container), replace or remove the `matplotlib.use('TkAgg')` line in `checkbox_classifier.py` and use `Agg` backend to avoid display errors:
-
-  ```python
-  import matplotlib
-  matplotlib.use('Agg')
-  ```
+- `main.py` with `debug=True`: saves `annotated_corners_Ldetect.png`.
+- `checkbox_classifier.py` with `debug=True`: saves `row_splits_debug.png`.
+- `text_detection.py`: saves `text_detection_debug.png`.
+- Full pipeline: `python3 solution/process_scan.py <image> --debug`
 
 ## Important files & where to look
 
-- `solution/main.py` — L-marker detection + perspective warp helpers (`detect_L_markers`, `warp_and_crop`).
-- `solution/checkbox_classifier.py` — column-splitting, contour filtering, `is_likely_filled` logic.
-- `SCANS/` — raw scan images organized in numeric subfolders used by examples.
-- `warped_inputs/` — intended destination for warped images used by the classifier.
-- `solution/labels_less_strict.csv` and `crops_less_strict/` — examples of labeled crops; use to validate or refine heuristics.
+- `solution/main.py` — L-marker detection (`detect_L_markers`, `find_L_corner_point`), perspective warp (`warp_and_crop`).
+- `solution/checkbox_classifier.py` — page detection, checkbox detection, orientation detection.
+- `solution/text_detection.py` — OCR with multi-method preprocessing, garbage filtering (`is_valid_text`).
+- `solution/process_scan.py` — Full pipeline orchestration.
+- `solution/form_layout.py`, `solution/form_layout_page2.py` — Column/row positions, detection types.
+- `solution/SCANS/` — Test scan images.
+- `solution/Templates/` — Reference images for page detection.
+
+## Documentation
+
+- `solution/PIPELINE_README.md` — Full pipeline usage and workflow.
+- `solution/TEXT_DETECTION.md` — Text detection details and troubleshooting.
+- `solution/UI_README.md` — Web UI documentation.
 
 ## Integration points & external dependencies
 
-- External libs: `opencv-python`, `numpy`, `matplotlib` (Tk backend used by default in code).
-- No CI or tests found in repo — run experiments locally and save debug images for verification.
+- External libs: `opencv-python`, `numpy`, `matplotlib`, `pytesseract`.
+- System deps: `tesseract-ocr`, `tesseract-ocr-ces` (Czech language pack).
 
 ## Quick change guidelines for AI edits
 
-- When modifying detection thresholds or geometric heuristics, always:
-  - Run both `main.py` and `checkbox_classifier.py` on a few representative images from `SCANS/`.
-  - Use the debug flags to generate annotated images and compare before/after changes.
-  - Prefer adding parameters to functions (with sane defaults) rather than changing hard-coded constants throughout the code.
-- Prefer non-interactive output for CI: switch Matplotlib to `Agg` and ensure debug images are written to disk.
-
-## Minimal example edits to add tests or automation
-
-- Add a small script `tools/run_example.py` that accepts an input path and outputs warped + marked checkbox images; this makes it easy to integrate into CI.
+- When modifying detection:
+  - Run `process_scan.py` with `--debug` on representative images.
+  - Compare debug images before/after changes.
+  - Test both normal and upside-down scans.
+- Corner detection: Adjust `corner_weight` exponential decay or blur size in `find_L_corner_point()`.
+- Text detection: Add preprocessing methods to `detect_text_in_column()` or patterns to `is_valid_text()`.
+- Prefer parameters with defaults over hard-coded constants.
 
 ---
 
