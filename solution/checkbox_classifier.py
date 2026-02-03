@@ -10,9 +10,14 @@ Usage:
     python checkbox_classifier.py --json <image> --debug            # Also save debug images
     python checkbox_classifier.py --json <image> --page 2           # Force page 2 layout (auto-detect orientation)
     python checkbox_classifier.py --json <image> --page 1 --upside-down  # Force page 1, upside-down
+    python checkbox_classifier.py --json <image> --templates        # Use template matching instead of HoughCircles
     python checkbox_classifier.py <image>                           # Save checkbox_detection_result.png
     python checkbox_classifier.py <image> --debug                   # Also save debug image
     python checkbox_classifier.py <image> --page 1                  # Force page 1 layout
+
+Template Matching:
+    The --templates flag uses extracted checkbox samples for more accurate detection.
+    Run extract_checkboxes.py first to generate templates from your scans.
 """
 
 import cv2
@@ -63,6 +68,10 @@ def find_checkbox(roi):
     Checkboxes are circular - pale outline when empty, dark filled when checked.
     Header rows have gray backgrounds without checkboxes.
     
+    Uses a two-stage approach:
+    1. Try strict HoughCircles parameters first
+    2. If no circle found but ROI has high variance, try lenient parameters
+    
     Args:
         roi: Grayscale image region containing potential checkbox
         
@@ -74,11 +83,18 @@ def find_checkbox(roi):
     h, w = roi.shape
     blur = cv2.GaussianBlur(roi, (3, 3), 0)
     
-    # HoughCircles for checkbox detection
+    # Stage 1: Try strict HoughCircles parameters
     circles = cv2.HoughCircles(
         blur, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15,
         param1=50, param2=20, minRadius=6, maxRadius=16
     )
+    
+    # Stage 2: If no circle found but ROI has variation, try lenient params
+    if circles is None and np.std(roi) > 15:
+        circles = cv2.HoughCircles(
+            blur, cv2.HOUGH_GRADIENT, dp=1.0, minDist=10,
+            param1=40, param2=12, minRadius=5, maxRadius=18
+        )
     
     if circles is not None:
         for circle in circles[0]:
@@ -95,16 +111,23 @@ def find_checkbox(roi):
                 center_mean = np.mean(center_region)
                 center_std = np.std(center_region)
                 
-                if center_mean < 230 and center_std > 10:
-                    dark_pixels = np.sum(center_region < 150)
+                # Check if this looks like a checkbox with content
+                if center_mean < 215 and center_std > 8:
+                    # Count dark pixels - use two thresholds
+                    dark_pixels_150 = np.sum(center_region < 150)
+                    dark_pixels_180 = np.sum(center_region < 180)
                     total_pixels = center_region.size
-                    dark_ratio = dark_pixels / total_pixels
+                    dark_ratio_150 = dark_pixels_150 / total_pixels
+                    dark_ratio_180 = dark_pixels_180 / total_pixels
                     
-                    if dark_ratio > 0.2:
+                    # Filled if significant dark content
+                    # Either 15% very dark OR 25% moderately dark
+                    if dark_ratio_150 > 0.12 or dark_ratio_180 > 0.22:
                         return True, True
                     else:
                         return True, False
-                elif center_mean >= 230:
+                elif center_mean >= 235:
+                    # Very bright center - empty checkbox
                     return True, False
     
     return False, False
