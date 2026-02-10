@@ -12,6 +12,11 @@ import threading
 import os
 import json
 from process_scan import process_scan
+try:
+    from process_pdf import process_pdf
+    PDF_SUPPORT = True
+except ImportError:
+    PDF_SUPPORT = False
 import cv2
 from PIL import Image, ImageTk
 
@@ -25,6 +30,8 @@ class AllergenProcessorUI:
         self.input_path = None
         self.output_json = None
         self.warped_path = None
+        self.is_pdf = False
+        self.pdf_output_folder = None
         
         self.setup_ui()
     
@@ -136,18 +143,36 @@ class AllergenProcessorUI:
         status_bar.grid(row=6, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(5, 0))
     
     def browse_input(self):
+        filetypes = [
+            ("Image files", "*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG"),
+        ]
+        if PDF_SUPPORT:
+            filetypes.insert(0, ("PDF files", "*.pdf *.PDF"))
+            filetypes.insert(0, ("All supported", "*.png *.jpg *.jpeg *.pdf *.PNG *.JPG *.JPEG *.PDF"))
+        filetypes.append(("All files", "*.*"))
+        
         filename = filedialog.askopenfilename(
-            title="Select Allergen Form Image",
-            filetypes=[
-                ("Image files", "*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG"),
-                ("All files", "*.*")
-            ]
+            title="Select Allergen Form Image or PDF",
+            filetypes=filetypes
         )
         if filename:
             self.input_path = filename
-            self.input_label.config(text=os.path.basename(filename), foreground="black")
+            self.is_pdf = filename.lower().endswith('.pdf')
+            
+            display_name = os.path.basename(filename)
+            if self.is_pdf:
+                display_name += " (PDF)"
+            
+            self.input_label.config(text=display_name, foreground="black")
             self.process_btn.config(state="normal")
-            self.status_var.set(f"Loaded: {filename}")
+            
+            # Update button text based on file type
+            if self.is_pdf:
+                self.process_btn.config(text="Process PDF")
+                self.status_var.set(f"Loaded PDF: {filename}")
+            else:
+                self.process_btn.config(text="Process Image")
+                self.status_var.set(f"Loaded: {filename}")
     
     def toggle_json_save(self):
         if self.save_json_var.get():
@@ -171,12 +196,15 @@ class AllergenProcessorUI:
         self.input_path = None
         self.output_json = None
         self.warped_path = None
+        self.is_pdf = False
+        self.pdf_output_folder = None
         self.input_label.config(text="No file selected", foreground="gray")
         self.json_path_label.config(text="")
         self.results_text.config(state="normal")
         self.results_text.delete(1.0, tk.END)
         self.results_text.config(state="disabled")
         self.process_btn.config(state="disabled")
+        self.process_btn.config(text="Process Image")
         self.status_var.set("Ready")
         self.page_var.set("auto")
         self.orientation_var.set("auto")
@@ -193,15 +221,21 @@ class AllergenProcessorUI:
     
     def process_image(self):
         if not self.input_path:
-            messagebox.showerror("Error", "Please select an input image first")
+            messagebox.showerror("Error", "Please select an input file first")
             return
         
         # Disable button during processing
         self.process_btn.config(state="disabled")
-        self.status_var.set("Processing image...")
         
-        # Run processing in separate thread
-        thread = threading.Thread(target=self.run_processing)
+        if self.is_pdf:
+            self.status_var.set("Processing PDF (this may take a while)...")
+            # Run PDF processing in separate thread
+            thread = threading.Thread(target=self.run_pdf_processing)
+        else:
+            self.status_var.set("Processing image...")
+            # Run image processing in separate thread
+            thread = threading.Thread(target=self.run_processing)
+        
         thread.daemon = True
         thread.start()
     
@@ -296,6 +330,103 @@ class AllergenProcessorUI:
         finally:
             # Re-enable button
             self.root.after(0, lambda: self.process_btn.config(state="normal"))
+    
+    def run_pdf_processing(self):
+        """Process PDF file in background thread."""
+        try:
+            # Parse parameters
+            page_number = None
+            if self.page_var.get() != "auto":
+                page_number = int(self.page_var.get())
+            
+            debug = self.debug_var.get()
+            
+            # Generate output folder name
+            pdf_basename = os.path.splitext(os.path.basename(self.input_path))[0]
+            pdf_dir = os.path.dirname(self.input_path)
+            from datetime import datetime
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_folder = os.path.join(pdf_dir, f"output_{pdf_basename}_{timestamp}")
+            
+            self.pdf_output_folder = output_folder
+            
+            # Run PDF processing
+            result_data = process_pdf(
+                self.input_path,
+                output_folder=output_folder,
+                debug=debug,
+                dpi=200,
+                page_number=page_number
+            )
+            
+            # Format results for display
+            results_text = "=" * 60 + "\n"
+            results_text += "PDF PROCESSING COMPLETE\n"
+            results_text += "=" * 60 + "\n\n"
+            results_text += f"Input: {os.path.basename(self.input_path)}\n"
+            results_text += f"Total pages: {result_data['total_pages']}\n"
+            results_text += f"Total allergens found: {result_data['total_marked_allergens']}\n"
+            results_text += f"Output folder: {output_folder}\n\n"
+            
+            # Show results per page
+            for page in result_data['pages']:
+                results_text += "-" * 60 + "\n"
+                results_text += f"Page {page['page_number']}:\n"
+                
+                if 'error' in page:
+                    results_text += f"  Error: {page['error']}\n"
+                else:
+                    results_text += f"  Form page: {page.get('page', 'N/A')}\n"
+                    results_text += f"  Allergens found: {page.get('total_marked', 0)}\n"
+                    
+                    if page.get('marked_allergens'):
+                        for allergen in page['marked_allergens']:
+                            results_text += f"    • {allergen}\n"
+            
+            # Summary of all allergens
+            if result_data['all_allergens']:
+                results_text += "\n" + "=" * 60 + "\n"
+                results_text += "ALL DETECTED ALLERGENS:\n"
+                results_text += "=" * 60 + "\n"
+                for i, allergen in enumerate(result_data['all_allergens'], 1):
+                    results_text += f"{i}. {allergen}\n"
+            
+            results_text += "\n" + "=" * 60 + "\n"
+            results_text += f"Results saved to: {output_folder}/results.json\n"
+            results_text += "=" * 60 + "\n"
+            
+            # Update UI in main thread
+            self.root.after(0, lambda: self.update_results(results_text))
+            
+            status_msg = f"✓ PDF processed. {result_data['total_pages']} pages, {result_data['total_marked_allergens']} allergens."
+            self.root.after(0, lambda: self.status_var.set(status_msg))
+            
+            # Offer to open output folder
+            self.root.after(0, lambda: self.offer_open_folder(output_folder))
+            
+        except Exception as e:
+            import traceback
+            error_msg = f"Error during PDF processing:\n{str(e)}\n\n{traceback.format_exc()}"
+            self.root.after(0, lambda: self.update_results(error_msg))
+            self.root.after(0, lambda: messagebox.showerror("Processing Error", str(e)))
+            self.root.after(0, lambda: self.status_var.set(f"Error: {str(e)}"))
+        
+        finally:
+            # Re-enable button
+            self.root.after(0, lambda: self.process_btn.config(state="normal"))
+    
+    def offer_open_folder(self, folder_path):
+        """Ask user if they want to open the output folder."""
+        if messagebox.askyesno("Processing Complete", 
+                               f"PDF processing complete!\n\nOutput saved to:\n{folder_path}\n\nOpen output folder?"):
+            import subprocess
+            import sys
+            if sys.platform == 'darwin':  # macOS
+                subprocess.run(['open', folder_path])
+            elif sys.platform == 'win32':  # Windows
+                subprocess.run(['explorer', folder_path])
+            else:  # Linux
+                subprocess.run(['xdg-open', folder_path])
 
 
 def main():

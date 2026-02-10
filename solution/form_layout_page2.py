@@ -31,22 +31,22 @@ ROW_MARGIN = 8
 ROW_POSITIONS = {
     0: [  # Column 0
         837, 905, 940, 1000,
-1030, 1060, 1090, 1120, 1152, 1183, 1215, 1245, 1277, 1310, 1343, 1375, 1405, 1465, 1495, 1525, 1555, 1587
+1030, 1060, 1090, 1120, 1152, 1183, 1215, 1245, 1277, 1310, 1343, 1375, 1405, 1465, 1495, 1525, 1555
     ],
     1: [  # Column 1
         1675, 1705, 1735, 1767
     ],
     2: [  # Column 2
-        1643, 1675, 1705, 1735
+        1643, 1675, 1705
     ],
     3: [  # Column 3
-        1643, 1675, 1705
+        1643, 1675
     ],
     4: [  # Column 4
         837, 905, 940,
     ],
     5: [  # Column 4
-        250, 300, 360, 420, 510, 565,625, 685
+        250, 300, 360, 420
     ]
     
 }
@@ -128,7 +128,6 @@ CATEGORY_MAPPING = {
     (0, 18): (0, 18), # Row 18 → T2 olše, T4 líska...
     (0, 19): (0, 19), # Row 19 → T2 olše, T3 bříza...
     (0, 20): (0, 20), # Row 20 → W1 ambrózie pelyňkolistá...
-    (0, 21): (0, 20), # Row 21 → (extra row, map to last item)
     
     # Column 1: 5 rows (indices 0-4) → Category 1 (items 0-3)
     (1, 0): (1, 0),   # Row 0 → I1 - včela
@@ -140,15 +139,12 @@ CATEGORY_MAPPING = {
     (2, 0): (2, 0),   # Row 0 → IgE celkové
     (2, 1): (2, 1),   # Row 1 → ECP
     (2, 2): (2, 2),   # Row 2 → Diaminooxidáza (hladina DAO)
-    (2, 3): (2, 2),   # Row 3 → (extra row, map to last item)
     
     # Column 3: 3 rows (indices 0-2) → Category 3 (items 0-1)
     (3, 0): (3, 0),   # Row 0 → I1 - včela
     (3, 1): (3, 1),   # Row 1 → I3 - vosa
-    (3, 2): (3, 1),   # Row 2 → (extra row, map to last item)
     
     # Column 4: 3 rows (indices 0-2) → Category 4 (items 0-1)
     (4, 0): (4, 0),   # Row 0 → AlaTOP-inhalační
     (4, 1): (4, 1),   # Row 1 → Fp5 - potraviny 5
-    (4, 2): (4, 1),   # Row 2 → (extra row, map to last item)
 }

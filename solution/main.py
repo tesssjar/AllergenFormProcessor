@@ -6,7 +6,8 @@ import os
 def find_L_corner_point(roi, corner_type):
     """
     Find the exact corner point where L-shape lines meet.
-    Uses distance-weighted intensity to prefer dark areas closer to the image corner.
+    Uses distance-weighted intensity to prefer dark areas closer to the image corner,
+    with heavy blur to ignore noise and focus on the large L-shape structure.
     """
     h, w = roi.shape
     
@@ -32,9 +33,12 @@ def find_L_corner_point(roi, corner_type):
     # Use exponential decay for stronger preference toward corner
     corner_weight = np.exp(-2.0 * dist_from_corner / max_dist)
     
-    # Step 2: Blur the image heavily to smooth out small dark elements
-    blurred = cv2.GaussianBlur(roi, (31, 31), 0)
-    blurred = cv2.GaussianBlur(blurred, (31, 31), 0)
+    # Step 2: Blur the image very heavily to smooth out noise and small dark elements
+    # The L-shapes are large, so heavy blur will preserve them while removing noise
+    blur_size = 51  # Large kernel for heavy blur
+    blurred = cv2.GaussianBlur(roi, (blur_size, blur_size), 0)
+    blurred = cv2.GaussianBlur(blurred, (blur_size, blur_size), 0)
+    blurred = cv2.GaussianBlur(blurred, (blur_size, blur_size), 0)
     
     # Invert so dark areas become high values
     inverted = 255 - blurred
@@ -44,45 +48,81 @@ def find_L_corner_point(roi, corner_type):
     
     # Find the maximum (darkest area closest to corner)
     _, _, _, max_loc = cv2.minMaxLoc(weighted)
-    min_loc = max_loc  # This is now our best candidate
+    coarse_loc = max_loc  # This is our coarse candidate
     
     # Step 3: Create a smaller ROI around the detected point for precise corner detection
-    margin = 50
-    x1 = max(0, min_loc[0] - margin)
-    y1 = max(0, min_loc[1] - margin)
-    x2 = min(w, min_loc[0] + margin)
-    y2 = min(h, min_loc[1] + margin)
+    margin = 60
+    x1 = max(0, coarse_loc[0] - margin)
+    y1 = max(0, coarse_loc[1] - margin)
+    x2 = min(w, coarse_loc[0] + margin)
+    y2 = min(h, coarse_loc[1] + margin)
     
     small_roi = roi[y1:y2, x1:x2]
     if small_roi.size == 0:
-        return min_loc
+        return coarse_loc
     
-    # Step 4: Binarize and find the L-shape contour
-    _, binary = cv2.threshold(small_roi, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    # Step 4: Binarize with moderate blur to find the L-shape contour
+    small_blurred = cv2.GaussianBlur(small_roi, (15, 15), 0)
+    _, binary = cv2.threshold(small_blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    
+    # Clean up with morphological operations
+    kernel = np.ones((5, 5), np.uint8)
+    binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
+    binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel)
+    
     contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
     if not contours:
-        # Fallback: return weighted darkest point
-        return min_loc
+        return coarse_loc
     
     # Find the largest contour (likely the L-shape)
     largest_contour = max(contours, key=cv2.contourArea)
     
-    if cv2.contourArea(largest_contour) < 50:
-        # Too small, use weighted point
-        return min_loc
+    if cv2.contourArea(largest_contour) < 100:
+        return coarse_loc
     
-    # Step 5: Find the corner point of the L-shape based on corner type
+    # Step 5: Find the corner point using centroid-based approach
+    # Instead of picking the extreme point (which can be noisy),
+    # find the centroid of points in the corner region of the contour
     contour_points = largest_contour.reshape(-1, 2)
     
+    # Get bounding box to understand the L-shape dimensions
+    bx, by, bw, bh = cv2.boundingRect(largest_contour)
+    
+    # Define which part of the contour to focus on based on corner type
+    # Look at points in the corner quadrant of the bounding box
+    corner_region_size = 0.4  # 40% of bounding box from the corner
+    
     if corner_type == 'TL':
-        corner_pt = min(contour_points, key=lambda p: p[0] + p[1])
+        mask = (contour_points[:, 0] < bx + bw * corner_region_size) & \
+               (contour_points[:, 1] < by + bh * corner_region_size)
     elif corner_type == 'TR':
-        corner_pt = max(contour_points, key=lambda p: p[0] - p[1])
+        mask = (contour_points[:, 0] > bx + bw * (1 - corner_region_size)) & \
+               (contour_points[:, 1] < by + bh * corner_region_size)
     elif corner_type == 'BR':
-        corner_pt = max(contour_points, key=lambda p: p[0] + p[1])
+        mask = (contour_points[:, 0] > bx + bw * (1 - corner_region_size)) & \
+               (contour_points[:, 1] > by + bh * (1 - corner_region_size))
     elif corner_type == 'BL':
-        corner_pt = max(contour_points, key=lambda p: p[1] - p[0])
+        mask = (contour_points[:, 0] < bx + bw * corner_region_size) & \
+               (contour_points[:, 1] > by + bh * (1 - corner_region_size))
+    
+    corner_points = contour_points[mask]
+    
+    if len(corner_points) >= 3:
+        # Use centroid of corner region points - more stable than single extreme point
+        corner_pt = np.mean(corner_points, axis=0).astype(int)
+    elif len(corner_points) > 0:
+        corner_pt = corner_points[0]
+    else:
+        # Fallback to extreme point method
+        if corner_type == 'TL':
+            corner_pt = min(contour_points, key=lambda p: p[0] + p[1])
+        elif corner_type == 'TR':
+            corner_pt = max(contour_points, key=lambda p: p[0] - p[1])
+        elif corner_type == 'BR':
+            corner_pt = max(contour_points, key=lambda p: p[0] + p[1])
+        elif corner_type == 'BL':
+            corner_pt = max(contour_points, key=lambda p: p[1] - p[0])
     
     # Convert back to original ROI coordinates
     return (x1 + int(corner_pt[0]), y1 + int(corner_pt[1]))

@@ -9,12 +9,19 @@ Processes raw scanned allergen forms from start to finish:
 4. Maps checkboxes to allergen names
 5. Outputs JSON results
 
+Supports both image files (JPG, PNG) and PDF files (single or multi-page).
+
 Usage:
     python process_scan.py <input_image>                    # Process and output JSON to console
     python process_scan.py <input_image> -o output.json     # Save JSON to file
     python process_scan.py <input_image> --debug            # Save debug images
     python process_scan.py <input_image> --page 1           # Force specific page
     python process_scan.py <input_image> --save-warped warped.png  # Save warped image
+    
+    # For PDF files:
+    python process_scan.py <input.pdf>                      # Process all pages
+    python process_scan.py <input.pdf> --debug              # With debug output
+    python process_scan.py <input.pdf> -o output_folder     # Specify output folder
 """
 
 import sys
@@ -219,7 +226,48 @@ if __name__ == "__main__":
         print(f"Error: File not found: {input_path}")
         sys.exit(1)
     
-    # Parse arguments
+    # Check if input is a PDF file - delegate to process_pdf.py
+    if input_path.lower().endswith('.pdf'):
+        from process_pdf import process_pdf
+        
+        # Parse PDF-specific arguments
+        output_folder = None
+        debug = "--debug" in sys.argv
+        dpi = 200
+        page_number = None
+        
+        if "-o" in sys.argv:
+            o_idx = sys.argv.index("-o")
+            if o_idx + 1 < len(sys.argv):
+                output_folder = sys.argv[o_idx + 1]
+        
+        if "--dpi" in sys.argv:
+            dpi_idx = sys.argv.index("--dpi")
+            if dpi_idx + 1 < len(sys.argv):
+                try:
+                    dpi = int(sys.argv[dpi_idx + 1])
+                except ValueError:
+                    print(f"Error: Invalid DPI value: {sys.argv[dpi_idx + 1]}")
+                    sys.exit(1)
+        
+        if "--page" in sys.argv:
+            page_idx = sys.argv.index("--page")
+            if page_idx + 1 < len(sys.argv):
+                try:
+                    page_number = int(sys.argv[page_idx + 1])
+                except ValueError:
+                    pass
+        
+        process_pdf(
+            input_path,
+            output_folder=output_folder,
+            debug=debug,
+            dpi=dpi,
+            page_number=page_number
+        )
+        sys.exit(0)
+    
+    # Parse arguments for image files
     output_json = None
     debug = "--debug" in sys.argv
     page_number = None

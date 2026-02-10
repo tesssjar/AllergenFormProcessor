@@ -86,14 +86,14 @@ def find_checkbox(roi):
     # Stage 1: Try strict HoughCircles parameters
     circles = cv2.HoughCircles(
         blur, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15,
-        param1=50, param2=20, minRadius=6, maxRadius=16
+        param1=50, param2=18, minRadius=5, maxRadius=18
     )
     
     # Stage 2: If no circle found but ROI has variation, try lenient params
-    if circles is None and np.std(roi) > 15:
+    if circles is None and np.std(roi) > 10:
         circles = cv2.HoughCircles(
-            blur, cv2.HOUGH_GRADIENT, dp=1.0, minDist=10,
-            param1=40, param2=12, minRadius=5, maxRadius=18
+            blur, cv2.HOUGH_GRADIENT, dp=1.0, minDist=8,
+            param1=30, param2=8, minRadius=4, maxRadius=22
         )
     
     if circles is not None:
@@ -112,28 +112,246 @@ def find_checkbox(roi):
                 center_std = np.std(center_region)
                 
                 # Check if this looks like a checkbox with content
-                if center_mean < 215 and center_std > 8:
-                    # Count dark pixels - use two thresholds
+                # Stricter thresholds to avoid false positives
+                if center_mean < 220 and center_std > 6:
+                    # Count dark pixels - use three thresholds
                     dark_pixels_150 = np.sum(center_region < 150)
                     dark_pixels_180 = np.sum(center_region < 180)
+                    dark_pixels_200 = np.sum(center_region < 200)
                     total_pixels = center_region.size
                     dark_ratio_150 = dark_pixels_150 / total_pixels
                     dark_ratio_180 = dark_pixels_180 / total_pixels
+                    dark_ratio_200 = dark_pixels_200 / total_pixels
                     
-                    # Filled if significant dark content
-                    # Either 15% very dark OR 25% moderately dark
-                    if dark_ratio_150 > 0.12 or dark_ratio_180 > 0.22:
+                    # Filled if significant dark content - stricter thresholds
+                    # 10% very dark OR 18% moderately dark OR 30% dark
+                    if dark_ratio_150 > 0.10 or dark_ratio_180 > 0.18 or dark_ratio_200 > 0.30:
                         return True, True
                     else:
                         return True, False
-                elif center_mean >= 235:
+                elif center_mean >= 240:
                     # Very bright center - empty checkbox
                     return True, False
     
     return False, False
 
 
-def detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False):
+def detect_horizontal_lines(gray, col_x1, col_x2, debug_img=None):
+    """
+    Detect horizontal lines (row separators) in a column region using edge detection.
+    Filters out text lines which are wider and darker than actual separator lines.
+    
+    Args:
+        gray: Grayscale image
+        col_x1, col_x2: Column X boundaries
+        debug_img: Optional image for debug visualization
+        
+    Returns: Sorted list of Y positions where horizontal lines were detected
+    """
+    height = gray.shape[0]
+    
+    # Extract column region
+    col_region = gray[:, col_x1:col_x2]
+    
+    # Use Sobel to detect horizontal edges (vertical gradient)
+    sobel_y = cv2.Sobel(col_region, cv2.CV_64F, 0, 1, ksize=3)
+    sobel_y_abs = np.abs(sobel_y)
+    
+    # Sum along horizontal direction to find rows with strong horizontal edges
+    row_edge_strength = np.sum(sobel_y_abs, axis=1)
+    
+    # Normalize
+    max_strength = np.max(row_edge_strength)
+    if max_strength > 0:
+        row_edge_strength = row_edge_strength / max_strength
+    
+    # Find peaks (local maxima) above threshold
+    threshold = 0.15
+    candidate_lines = []
+    min_distance = 18  # Minimum distance between detected lines
+    
+    for y in range(5, height - 5):
+        if row_edge_strength[y] > threshold:
+            # Check if local maximum
+            if row_edge_strength[y] >= row_edge_strength[y-1] and row_edge_strength[y] >= row_edge_strength[y+1]:
+                # Check distance from last detected line
+                if not candidate_lines or (y - candidate_lines[-1]) >= min_distance:
+                    candidate_lines.append(y)
+    
+    # Filter out text lines (which are wider and darker than thin separator lines)
+    lines = []
+    
+    for y in candidate_lines:
+        # Check a small vertical window around the detected line
+        y_start = max(0, y - 2)
+        y_end = min(height, y + 3)
+        line_region = col_region[y_start:y_end, :]
+        
+        # Measure minimum brightness in the line (text will have very dark pixels ~0-50)
+        min_brightness = np.min(line_region)
+        
+        # Count very dark pixels (text)
+        very_dark_pixels = np.sum(line_region < 80)
+        
+        # Measure line width - how many rows have notable dark content
+        row_means = np.mean(line_region, axis=1)
+        dark_rows = np.sum(row_means < 210)
+        
+        # Accept if:
+        # - no very dark pixels (text has pixels < 80, separator lines don't)
+        # - line is thin (few dark rows)
+        if very_dark_pixels == 0 and dark_rows <= 4:
+            lines.append(y)
+    
+    return sorted(lines)
+
+
+def adjust_row_positions(layout_rows, detected_lines, gray=None, col_x1=None, col_x2=None, snap_threshold=17, debug=False):
+    """
+    Adjust row positions by detecting only the first and last row lines,
+    then scaling/shifting all intermediate rows proportionally.
+    
+    This is more robust for poor quality scans where intermediate lines
+    may not be visible or may be confused with text.
+    
+    Args:
+        layout_rows: Original row Y positions from layout
+        detected_lines: Detected horizontal line Y positions
+        gray: Grayscale image (for checking header above first row)
+        col_x1, col_x2: Column boundaries
+        snap_threshold: Maximum distance to snap first/last rows (pixels)
+        debug: Print debug info
+        
+    Returns: Adjusted row positions
+    """
+    if len(detected_lines) < 5 or len(layout_rows) < 2:
+        return layout_rows
+    
+    first_layout = layout_rows[0]
+    last_layout = layout_rows[-1]
+    
+    # Search window for first row - slightly smaller due to header line risk
+    search_window = min(snap_threshold, 12)  # Max 12px for first row
+    
+    # Find detected line closest to first layout row
+    # Skip lines that have gray header pixels above them
+    first_candidates = [line for line in detected_lines if abs(line - first_layout) <= search_window]
+    
+    # Filter out lines with gray header above (if gray image is provided)
+    # The header line (gray above) should be skipped - use original layout position instead
+    if gray is not None and col_x1 is not None and col_x2 is not None and first_candidates:
+        valid_first_candidates = []
+        for line in first_candidates:
+            # Check multiple regions above the line for gray header
+            if line > 15:
+                # Check immediate area above (3-8px)
+                region_immediate = gray[line-8:line-3, col_x1:col_x2]
+                mean_immediate = np.mean(region_immediate)
+                
+                # Check slightly further above (8-15px) for gray header background
+                region_further = gray[line-15:line-8, col_x1:col_x2]
+                mean_further = np.mean(region_further)
+                
+                # Header is gray (~150-210), white background is ~235+
+                # Skip if either region above is gray (header)
+                # Both regions should be white for this to be a valid first row line
+                if mean_immediate > 230 and mean_further > 230:
+                    valid_first_candidates.append(line)
+        
+        # Use valid candidates if found
+        if valid_first_candidates:
+            first_candidates = valid_first_candidates
+        # If no valid candidates but we have header-line candidates very close, use them
+        # This handles forms where the first row starts right after gray header
+        elif first_candidates:
+            closest = min(first_candidates, key=lambda x: abs(x - first_layout))
+            if abs(closest - first_layout) <= 10:  # Only if very close (10px)
+                first_candidates = [closest]
+            else:
+                first_candidates = []
+    
+    if first_candidates:
+        first_detected = min(first_candidates, key=lambda x: abs(x - first_layout))
+    else:
+        first_detected = first_layout  # Keep original
+    
+    # Find detected line closest to last layout row
+    # Use larger window for last row to handle scans with different aspect ratios
+    last_search_window = snap_threshold  # Full snap_threshold (default 15px)
+    last_candidates = [line for line in detected_lines if abs(line - last_layout) <= last_search_window]
+    
+    if gray is not None and col_x1 is not None and col_x2 is not None and last_candidates:
+        height = gray.shape[0]
+        valid_last_candidates = []
+        for line in last_candidates:
+            # Check pixels in the line region itself (should be a thin gray line, not text)
+            if line > 5 and line < height - 15:
+                line_region = gray[line-2:line+3, col_x1:col_x2]
+                min_brightness_in_line = np.min(line_region)
+                
+                # Count very dark pixels (text has many, thin lines have few/none)
+                very_dark_count = np.sum(line_region < 80)
+                
+                # Valid if: line doesn't have many very dark pixels (text)
+                # Thin gray lines may have min ~100-180, but won't have clusters of <80 pixels
+                if very_dark_count == 0 and min_brightness_in_line > 80:
+                    valid_last_candidates.append(line)
+        
+        # Use valid candidates if found, otherwise keep original layout position
+        if valid_last_candidates:
+            last_candidates = valid_last_candidates
+        else:
+            # All candidates were text - don't snap, use original
+            last_candidates = []
+    
+    if last_candidates:
+        last_detected = min(last_candidates, key=lambda x: abs(x - last_layout))
+    else:
+        last_detected = last_layout  # Keep original
+    
+    # Calculate offset and scale
+    layout_span = last_layout - first_layout
+    detected_span = last_detected - first_detected
+    
+    if layout_span == 0:
+        return layout_rows
+    
+    scale = detected_span / layout_span
+    offset = first_detected - first_layout
+    
+    # Only apply adjustment if the change is reasonable
+    # Scale should be close to 1.0 (within 5%)
+    # Offset should be small (within snap_threshold)
+    if abs(scale - 1.0) > 0.05 or abs(offset) > snap_threshold:
+        if debug:
+            print(f"    Row adjustment skipped: scale={scale:.3f}, offset={offset:+d}px (out of range)")
+        return layout_rows
+    
+    if debug:
+        # Show which lines were snapped to
+        first_snapped = first_detected != first_layout
+        last_snapped = last_detected != last_layout
+        snap_info = []
+        if first_snapped:
+            snap_info.append(f"first: {first_layout}→{first_detected}")
+        if last_snapped:
+            snap_info.append(f"last: {last_layout}→{last_detected}")
+        if snap_info:
+            print(f"    Row snapping: {', '.join(snap_info)}")
+        print(f"    Row adjustment: offset={offset:+d}px, scale={scale:.4f}")
+    
+    # Apply linear transformation to all rows
+    adjusted_rows = []
+    for layout_y in layout_rows:
+        # Transform: new_y = first_detected + (layout_y - first_layout) * scale
+        relative_pos = layout_y - first_layout
+        new_y = int(first_detected + relative_pos * scale)
+        adjusted_rows.append(new_y)
+    
+    return adjusted_rows
+
+
+def detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False, no_snap=True):
     """
     Detect all checkboxes in the image and their states.
     
@@ -143,6 +361,7 @@ def detect_checkboxes(image_path, debug=False, output_json=False, page_number=No
         output_json: If True, return JSON with allergen names instead of raw results
         page_number: Force specific page layout (1 or 2). If None, auto-detect.
         force_upside_down: Force upside-down rotation (only used when page_number is specified)
+        no_snap: If True, disable row snapping (use layout positions as-is)
         
     Returns: 
         If output_json=False: List of (col_idx, row_idx, has_checkbox, is_filled)
@@ -184,6 +403,14 @@ def detect_checkboxes(image_path, debug=False, output_json=False, page_number=No
     marked_allergens = []
     debug_img = img.copy() if debug else None
     
+    # Detect horizontal lines for row snapping
+    # Use first column to detect lines (they span all columns)
+    first_col_x1, first_col_x2 = COLUMN_BOUNDS[0]
+    detected_lines = detect_horizontal_lines(gray, first_col_x1, first_col_x2, debug_img)
+    
+    if debug:
+        print(f"Detected {len(detected_lines)} horizontal lines for row snapping")
+    
     # Only process columns configured for checkbox detection
     for col_idx in range(len(COLUMN_BOUNDS)):
         # Skip if this column is configured for text detection
@@ -192,7 +419,19 @@ def detect_checkboxes(image_path, debug=False, output_json=False, page_number=No
             
         col_x1, col_x2 = COLUMN_BOUNDS[col_idx]
         checkbox_x1 = col_x2 - CHECKBOX_AREA_WIDTH
-        row_starts = ROW_POSITIONS.get(col_idx, [])
+        layout_rows = ROW_POSITIONS.get(col_idx, [])
+        
+        # Adjust row positions based on detected lines (unless no_snap is True)
+        if not no_snap and len(layout_rows) >= 2 and len(detected_lines) >= 5:
+            row_starts = adjust_row_positions(
+                layout_rows, detected_lines,
+                gray=gray, col_x1=col_x1, col_x2=col_x2,
+                debug=(debug and col_idx == 0)  # Only print debug for first column
+            )
+        else:
+            row_starts = layout_rows
+            if no_snap and debug and col_idx == 0:
+                print("    Row snapping disabled (no_snap=True)")
         
         for row_idx, y_start in enumerate(row_starts):
             y_end = row_starts[row_idx + 1] if row_idx + 1 < len(row_starts) else min(y_start + 30, height)
@@ -233,13 +472,14 @@ def detect_checkboxes(image_path, debug=False, output_json=False, page_number=No
                 cv2.FONT_HERSHEY_SIMPLEX, 0.3, (255, 0, 0), 1)
     
     if debug:
+        # Only draw column separators, not detected lines (rows are already shown via red lines)
         for col_idx, (col_x1, _) in enumerate(COLUMN_BOUNDS):
             cv2.line(debug_img, (col_x1, 0), (col_x1, height), (255, 0, 0), 2)
             cv2.putText(debug_img, f"Col {col_idx}", (col_x1 + 10, 25),
             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 0), 2)
         
         cv2.imwrite("row_splits_debug.png", debug_img)
-        print("Saved: row_splits_debug.png")
+        print(f"Saved: row_splits_debug.png (detected {len(detected_lines)} anchor lines)")
         
         total_checkboxes = sum(1 for r in results if r[2])
         print(f"Rows with checkboxes: {total_checkboxes}")
