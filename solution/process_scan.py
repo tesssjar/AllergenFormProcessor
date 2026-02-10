@@ -37,7 +37,7 @@ import text_detection
 
 
 def process_scan(input_path, output_json=None, debug=False, page_number=None, 
-                 force_upside_down=False, save_warped=None):
+                 force_upside_down=False, save_warped=None, no_snap=False):
     """
     Args:
         input_path: Path to raw scanned image
@@ -46,6 +46,7 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
         page_number: Force specific page (1 or 2), None = auto-detect
         force_upside_down: Force upside-down rotation (only with manual page)
         save_warped: Path to save warped image (optional)
+        no_snap: Disable row snapping (use layout positions as-is)
         
     Returns:
         JSON string with detection results
@@ -97,7 +98,8 @@ def process_scan(input_path, output_json=None, debug=False, page_number=None,
         debug=debug, 
         output_json=True,
         page_number=page_number,
-        force_upside_down=force_upside_down
+        force_upside_down=force_upside_down,
+        no_snap=no_snap
     )
     
     # Parse results

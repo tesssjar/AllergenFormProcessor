@@ -206,6 +206,93 @@ def detect_horizontal_lines(gray, col_x1, col_x2, debug_img=None):
     return sorted(lines)
 
 
+def find_thin_gray_line(gray, col_x1, col_x2, target_y, search_window=15, debug=False):
+    """
+    Search for a thin gray horizontal line in a small window around target_y.
+    
+    This is a more targeted search than detect_horizontal_lines(), looking specifically
+    for thin separator lines (1-3 pixels thick, gray color ~180-230, not text which is darker).
+    
+    The key distinguishing features of a thin separator line:
+    - Relatively uniform brightness (low std deviation)
+    - No very dark pixels (text has pixels < 100)
+    - Minimum brightness > 170 (separator lines are light gray, not dark)
+    - Both above AND below should be white/light (> 235)
+    
+    Args:
+        gray: Grayscale image
+        col_x1, col_x2: Column boundaries
+        target_y: Center of search window
+        search_window: Half-width of search window in pixels
+        debug: Print debug info
+        
+    Returns: Y position of best thin gray line, or None if not found
+    """
+    height = gray.shape[0]
+    y_start = max(10, target_y - search_window)
+    y_end = min(height - 10, target_y + search_window)
+    
+    col_region = gray[y_start:y_end, col_x1:col_x2]
+    
+    best_y = None
+    best_score = 0
+    
+    for local_y in range(5, col_region.shape[0] - 5):
+        global_y = y_start + local_y
+        
+        # Extract a thin horizontal strip (3 pixels tall for the line itself)
+        strip = col_region[local_y-1:local_y+2, :]
+        
+        # Calculate metrics for a thin gray line
+        strip_mean = np.mean(strip)
+        strip_min = np.min(strip)
+        strip_std = np.std(strip)
+        
+        # Count very dark pixels (text indicator - text has many pixels < 100)
+        very_dark = np.sum(strip < 100)
+        
+        # Check regions above and below - they should be white background (>235)
+        # Use a wider band to ensure we're checking actual content area
+        above = col_region[local_y-5:local_y-2, :]
+        below = col_region[local_y+2:local_y+5, :]
+        above_mean = np.mean(above)
+        below_mean = np.mean(below)
+        above_min = np.min(above)
+        below_min = np.min(below)
+        
+        # A thin separator line must have:
+        # 1. No very dark pixels (text has lots of dark pixels)
+        # 2. Minimum brightness > 170 (separator lines are light gray)
+        # 3. Mean brightness in range 200-245 (gray line, not white background)
+        # 4. BOTH above and below must be white (> 230 mean, > 180 min)
+        #    This ensures we're finding a thin line, not the edge of a gray block
+        
+        is_thin_line = (
+            very_dark == 0 and              # No text (very dark pixels)
+            strip_min > 170 and             # Line itself is light gray
+            200 <= strip_mean <= 245 and    # Gray but not too dark
+            above_mean > 230 and            # White above
+            below_mean > 230 and            # White below (not gray block)
+            above_min > 180 and             # No dark pixels above
+            below_min > 180                 # No dark pixels below
+        )
+        
+        if is_thin_line:
+            # Score: prefer lines closer to target and with higher contrast
+            contrast = (above_mean + below_mean) / 2 - strip_mean
+            distance_penalty = abs(global_y - target_y) * 0.3  # Mild penalty for distance
+            score = contrast - distance_penalty
+            
+            if score > best_score:
+                best_score = score
+                best_y = global_y
+    
+    if debug and best_y is not None:
+        print(f"    Found thin gray line at y={best_y} (target={target_y}, score={best_score:.1f})")
+    
+    return best_y
+
+
 def adjust_row_positions(layout_rows, detected_lines, gray=None, col_x1=None, col_x2=None, snap_threshold=17, debug=False):
     """
     Adjust row positions by detecting only the first and last row lines,
@@ -277,37 +364,47 @@ def adjust_row_positions(layout_rows, detected_lines, gray=None, col_x1=None, co
     
     # Find detected line closest to last layout row
     # Use larger window for last row to handle scans with different aspect ratios
-    last_search_window = snap_threshold  # Full snap_threshold (default 15px)
+    last_search_window = snap_threshold  # Full snap_threshold (default 17px)
     last_candidates = [line for line in detected_lines if abs(line - last_layout) <= last_search_window]
     
-    if gray is not None and col_x1 is not None and col_x2 is not None and last_candidates:
-        height = gray.shape[0]
-        valid_last_candidates = []
-        for line in last_candidates:
-            # Check pixels in the line region itself (should be a thin gray line, not text)
-            if line > 5 and line < height - 15:
-                line_region = gray[line-2:line+3, col_x1:col_x2]
-                min_brightness_in_line = np.min(line_region)
-                
-                # Count very dark pixels (text has many, thin lines have few/none)
-                very_dark_count = np.sum(line_region < 80)
-                
-                # Valid if: line doesn't have many very dark pixels (text)
-                # Thin gray lines may have min ~100-180, but won't have clusters of <80 pixels
-                if very_dark_count == 0 and min_brightness_in_line > 80:
-                    valid_last_candidates.append(line)
-        
-        # Use valid candidates if found, otherwise keep original layout position
-        if valid_last_candidates:
-            last_candidates = valid_last_candidates
+    # If no candidates from detected_lines, do a dedicated thin line search
+    if gray is not None and col_x1 is not None and col_x2 is not None:
+        if not last_candidates:
+            # Search for thin gray line in a small window around last_layout
+            last_detected = find_thin_gray_line(gray, col_x1, col_x2, last_layout, 
+                                                 search_window=last_search_window, debug=debug)
+            if last_detected is None:
+                last_detected = last_layout
         else:
-            # All candidates were text - don't snap, use original
-            last_candidates = []
-    
-    if last_candidates:
-        last_detected = min(last_candidates, key=lambda x: abs(x - last_layout))
+            # Validate existing candidates
+            valid_last_candidates = []
+            height = gray.shape[0]
+            for line in last_candidates:
+                # Check pixels in the line region itself (should be a thin gray line, not text)
+                if line > 5 and line < height - 15:
+                    line_region = gray[line-2:line+3, col_x1:col_x2]
+                    min_brightness_in_line = np.min(line_region)
+                    
+                    # Count very dark pixels (text has many, thin lines have few/none)
+                    very_dark_count = np.sum(line_region < 80)
+                    
+                    # Valid if: line doesn't have many very dark pixels (text)
+                    if very_dark_count == 0 and min_brightness_in_line > 80:
+                        valid_last_candidates.append(line)
+            
+            if valid_last_candidates:
+                last_detected = min(valid_last_candidates, key=lambda x: abs(x - last_layout))
+            else:
+                # Try dedicated search as fallback
+                last_detected = find_thin_gray_line(gray, col_x1, col_x2, last_layout,
+                                                     search_window=last_search_window, debug=debug)
+                if last_detected is None:
+                    last_detected = last_layout
     else:
-        last_detected = last_layout  # Keep original
+        if last_candidates:
+            last_detected = min(last_candidates, key=lambda x: abs(x - last_layout))
+        else:
+            last_detected = last_layout  # Keep original
     
     # Calculate offset and scale
     layout_span = last_layout - first_layout
@@ -351,7 +448,7 @@ def adjust_row_positions(layout_rows, detected_lines, gray=None, col_x1=None, co
     return adjusted_rows
 
 
-def detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False, no_snap=True):
+def detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False, no_snap=False):
     """
     Detect all checkboxes in the image and their states.
     

@@ -96,6 +96,12 @@ class AllergenProcessorUI:
                        variable=self.save_warped_var).grid(row=3, column=0, columnspan=2, 
                                                            sticky=tk.W, pady=2)
         
+        # No-snap mode (disable row snapping)
+        self.no_snap_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(params_frame, text="Disable row snapping (no_snap)", 
+                       variable=self.no_snap_var).grid(row=4, column=0, columnspan=2, 
+                                                       sticky=tk.W, pady=2)
+        
         # Output section
         output_frame = ttk.LabelFrame(main_frame, text="Output Options", padding="10")
         output_frame.grid(row=3, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
@@ -210,6 +216,7 @@ class AllergenProcessorUI:
         self.orientation_var.set("auto")
         self.debug_var.set(False)
         self.save_warped_var.set(False)
+        self.no_snap_var.set(False)
         self.save_json_var.set(False)
         self.toggle_json_save()
     
@@ -256,6 +263,7 @@ class AllergenProcessorUI:
                     force_upside_down = False
             
             debug = self.debug_var.get()
+            no_snap = self.no_snap_var.get()
             
             save_warped = None
             if self.save_warped_var.get():
@@ -271,7 +279,8 @@ class AllergenProcessorUI:
                 debug=debug,
                 page_number=page_number,
                 force_upside_down=force_upside_down,
-                save_warped=save_warped
+                save_warped=save_warped,
+                no_snap=no_snap
             )
             
             # Parse results
@@ -340,6 +349,7 @@ class AllergenProcessorUI:
                 page_number = int(self.page_var.get())
             
             debug = self.debug_var.get()
+            no_snap = self.no_snap_var.get()
             
             # Generate output folder name
             pdf_basename = os.path.splitext(os.path.basename(self.input_path))[0]
@@ -356,7 +366,8 @@ class AllergenProcessorUI:
                 output_folder=output_folder,
                 debug=debug,
                 dpi=200,
-                page_number=page_number
+                page_number=page_number,
+                no_snap=no_snap
             )
             
             # Format results for display

@@ -36,7 +36,7 @@ except ImportError:
 from process_scan import process_scan
 
 
-def process_pdf(pdf_path, output_folder=None, debug=False, dpi=200, page_number=None):
+def process_pdf(pdf_path, output_folder=None, debug=False, dpi=200, page_number=None, no_snap=False):
     """
     Process a PDF file containing scanned allergen forms.
     
@@ -46,6 +46,7 @@ def process_pdf(pdf_path, output_folder=None, debug=False, dpi=200, page_number=
         debug: Enable debug visualizations
         dpi: DPI for PDF to image conversion (higher = better quality but slower)
         page_number: Force specific page layout (1 or 2), None = auto-detect per page
+        no_snap: Disable row snapping (use layout positions as-is)
         
     Returns:
         dict with results for all pages
@@ -132,7 +133,8 @@ def process_pdf(pdf_path, output_folder=None, debug=False, dpi=200, page_number=
                 output_json=None,  # Don't save individual JSON yet
                 debug=debug,
                 page_number=page_number,
-                save_warped=os.path.join(pages_folder, f"page_{page_num:03d}_warped.png") if debug else None
+                save_warped=os.path.join(pages_folder, f"page_{page_num:03d}_warped.png") if debug else None,
+                no_snap=no_snap
             )
             
             # Parse result
