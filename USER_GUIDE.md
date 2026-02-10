@@ -27,7 +27,7 @@ This system automatically processes scanned allergen test forms to detect which 
 
 ### What You Need
 
-- A scanned image of an allergen test form (PNG or JPEG)
+- A scanned image of an allergen test form (PNG, JPEG) or a multi-page PDF
 - The form must have L-shaped corner markers visible
 - Python 3
 
@@ -115,7 +115,7 @@ Results will be displayed in the terminal.
 
 3. **Install required Python packages**:
    ```bash
-   pip install opencv-python numpy pillow pytesseract
+   pip install opencv-python numpy pillow pytesseract pdf2image
    ```
    
    Or use the requirements file:
@@ -123,7 +123,19 @@ Results will be displayed in the terminal.
    pip install -r requirements.txt
    ```
 
-4. **Verify installation**:
+4. **Install poppler** (required for PDF support):
+   
+   **macOS:**
+   ```bash
+   brew install poppler
+   ```
+   
+   **Ubuntu/Debian:**
+   ```bash
+   sudo apt-get install poppler-utils
+   ```
+
+5. **Verify installation**:
    ```bash
    python3 -c "import cv2, numpy, PIL, pytesseract; print('All packages installed!')"
    ```

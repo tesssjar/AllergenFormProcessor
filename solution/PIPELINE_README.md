@@ -21,6 +21,18 @@ Process a scan and output JSON to console:
 python process_scan.py SCANS/frontNew4.png
 ```
 
+### PDF Support
+
+Process multi-page PDF files:
+```bash
+python process_scan.py document.pdf
+```
+
+PDF processing creates an output folder with:
+- `pages/` - Extracted page images
+- `debug/` - Debug images per page (if `--debug`)
+- `results.json` - Combined results for all pages
+
 ### Save JSON to File
 
 ```bash
@@ -73,6 +85,7 @@ python process_scan.py SCANS/frontNew4.png -o results.json --debug --save-warped
 | `--page <1\|2>` | Force specific page layout |
 | `--upside-down` | Force 180° rotation (use with `--page`) |
 | `--save-warped <file>` | Save warped image to file |
+| `--no-snap` | Disable row snapping (for testing) |
 | `-h, --help` | Show help message |
 
 ## Output Format
@@ -182,10 +195,13 @@ Results:
 - OpenCV (`cv2`)
 - NumPy
 - pytesseract (for text detection)
+- pdf2image (for PDF support)
+- poppler (system dependency for PDF)
 - tesseract-ocr with Czech language pack
 - `main.py` (L-marker detection and warping)
 - `checkbox_classifier.py` (checkbox detection)
 - `text_detection.py` (OCR text detection)
+- `process_pdf.py` (PDF to image conversion)
 - `form_layout.py` and `form_layout_page2.py` (layout configurations)
 - `Templates/` directory with reference images
 

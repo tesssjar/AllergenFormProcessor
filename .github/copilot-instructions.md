@@ -19,7 +19,16 @@ This file gives concise, actionable guidance for AI agents working in this repos
   ```bash
   python3 -m venv .venv
   source .venv/bin/activate
-  pip install opencv-python numpy matplotlib pytesseract
+  pip install opencv-python numpy matplotlib pytesseract pdf2image
+  ```
+
+- Install poppler (required for PDF support):
+  ```bash
+  # macOS
+  brew install poppler
+  
+  # Ubuntu
+  sudo apt-get install poppler-utils
   ```
 
 - Install Tesseract OCR with Czech language:
@@ -56,6 +65,9 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 - Columns configured via `COLUMN_DETECTION_TYPE` in layout files.
 - Returns JSON with `is_upside_down` flag for text detection.
+- **Row snapping**: Uses `find_thin_gray_line()` to detect separator lines for precise row alignment.
+- **Stricter thresholds**: `center_mean < 220`, `center_std > 6`, dark ratios 0.10/0.18/0.30.
+- `no_snap` parameter available to disable row snapping for testing.
 
 ### Text Detection (text_detection.py)
 
@@ -95,8 +107,14 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 ## Integration points & external dependencies
 
-- External libs: `opencv-python`, `numpy`, `matplotlib`, `pytesseract`.
-- System deps: `tesseract-ocr`, `tesseract-ocr-ces` (Czech language pack).
+- External libs: `opencv-python`, `numpy`, `matplotlib`, `pytesseract`, `pdf2image`.
+- System deps: `tesseract-ocr`, `tesseract-ocr-ces` (Czech language pack), `poppler` (for PDF support).
+
+### PDF Support
+
+- `process_pdf.py` converts multi-page PDFs to images using pdf2image/poppler.
+- `process_scan.py` automatically detects PDF files and delegates to `process_pdf`.
+- Output includes `pages/` subdirectory with extracted images and `results.json`.
 
 ## Quick change guidelines for AI edits
 
@@ -104,7 +122,10 @@ This file gives concise, actionable guidance for AI agents working in this repos
   - Run `process_scan.py` with `--debug` on representative images.
   - Compare debug images before/after changes.
   - Test both normal and upside-down scans.
+  - Test with `--no-snap` to compare row snapping effects.
 - Corner detection: Adjust `corner_weight` exponential decay or blur size in `find_L_corner_point()`.
+- Row snapping: Adjust `find_thin_gray_line()` thresholds (brightness 170-245, white above/below > 230).
+- Checkbox detection: Modify thresholds in `find_checkbox()` (center_mean, center_std, dark ratios).
 - Text detection: Add preprocessing methods to `detect_text_in_column()` or patterns to `is_valid_text()`.
 - Prefer parameters with defaults over hard-coded constants.
 

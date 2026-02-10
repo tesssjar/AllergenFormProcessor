@@ -19,8 +19,9 @@ python3 ui.py
 ## Features
 
 ### Input Selection
-- **Browse button** - Select raw scanned image (PNG, JPEG)
+- **Browse button** - Select raw scanned image (PNG, JPEG) or PDF file
 - Displays selected filename
+- PDF files are automatically converted to images and processed page by page
 
 ### Processing Parameters
 
@@ -37,6 +38,7 @@ python3 ui.py
 **Debug Options:**
 - ☐ Save debug images - Creates visualization files
 - ☐ Save warped image - Saves perspective-corrected image
+- ☐ Disable row snapping (no_snap) - Disables automatic row alignment for testing
 
 ### Output Options
 
@@ -96,6 +98,7 @@ Shows:
 │ Orientation:  [auto ▼]                  │
 │ ☐ Save debug images                     │
 │ ☐ Save warped image                     │
+│ ☐ Disable row snapping (no_snap)        │
 ├─────────────────────────────────────────┤
 │ Output Options:                         │
 │ ☐ Save JSON to file                     │
@@ -126,7 +129,9 @@ Shows:
 - OpenCV (`pip install opencv-python`)
 - NumPy
 - Pillow (`pip install pillow`)
-- All backend modules (`process_scan.py`, `main.py`, `checkbox_classifier.py`)
+- pdf2image (`pip install pdf2image`) - for PDF support
+- poppler (system package) - for PDF support
+- All backend modules (`process_scan.py`, `process_pdf.py`, `main.py`, `checkbox_classifier.py`)
 
 ## Generated Files
 
@@ -169,4 +174,5 @@ brew install python-tk
 ## Known Limitations
 
 - Processing runs in background thread (UI stays responsive)
-- One image at a time
+- One image/PDF at a time
+- PDF processing may take longer for multi-page documents

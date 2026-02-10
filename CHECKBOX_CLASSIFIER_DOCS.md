@@ -220,20 +220,24 @@ The classifier consists of 4 main components:
 
 3. **For each detected circle:**
    - Extract center region (circle radius)
-   - Calculate mean pixel intensity
-   - **Filled if:** `center_mean < 230`
-   - **Empty if:** `center_mean >= 230`
+   - Calculate mean pixel intensity and standard deviation
+   - Count dark pixels at multiple thresholds (150, 180, 200)
+   - **Filled if:** `center_mean < 220` AND `center_std > 6` AND significant dark content:
+     - `dark_ratio_150 > 0.10` OR `dark_ratio_180 > 0.18` OR `dark_ratio_200 > 0.30`
+   - **Empty if:** `center_mean >= 240`
 
 **Returns:** `(has_checkbox: bool, is_filled: bool)`
 
 **Thresholds Explained:**
-- **230**: Brightness cutoff distinguishing filled (dark) from empty (light) checkboxes
+- **220**: Mean brightness cutoff (stricter than before to reduce false positives)
+- **6**: Minimum standard deviation (ensures visible marks, not just noise)
+- **Dark ratios**: Multi-threshold approach for robust detection
 - Filled checkboxes have dark marks → low intensity values
 - Empty checkboxes are mostly white → high intensity values
 
 ---
 
-#### `detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False)`
+#### `detect_checkboxes(image_path, debug=False, output_json=False, page_number=None, force_upside_down=False, no_snap=False)`
 
 **Purpose:** Main detection pipeline - scan entire form and detect all checkboxes
 
@@ -243,6 +247,7 @@ The classifier consists of 4 main components:
 - `output_json`: Return JSON with allergen names instead of raw tuples
 - `page_number`: Force specific page layout (1 or 2). If None, auto-detect.
 - `force_upside_down`: Force 180° rotation (only used when `page_number` is specified)
+- `no_snap`: Disable row snapping (for testing purposes)
 
 **Algorithm:**
 
