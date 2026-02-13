@@ -483,7 +483,6 @@ For more detailed information, see the following documents:
 | [TEXT_DETECTION.md](TEXT_DETECTION.md) | Text detection details |
 | [UI_README.md](UI_README.md) | GUI documentation |
 | [COLUMN_TYPE_CONFIG.md](COLUMN_TYPE_CONFIG.md) | Column type configuration |
-| [../.github/copilot-instructions.md](../.github/copilot-instructions.md) | AI development guidelines |
 
 ---
 
