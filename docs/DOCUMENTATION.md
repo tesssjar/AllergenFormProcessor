@@ -203,9 +203,16 @@ herasymov/
 │   ├── Templates/               # Reference images for page detection
 │   └── SCANS/                   # Test scan images
 │
-├── DOCUMENTATION.md             # This file (master documentation)
-├── USER_GUIDE.md               # End-user guide
-├── CHECKBOX_CLASSIFIER_DOCS.md # Detailed checkbox classifier docs
+├── docs/                        # Documentation
+│   ├── DOCUMENTATION.md         # This file (master documentation)
+│   ├── USER_GUIDE.md           # End-user guide
+│   ├── CHECKBOX_CLASSIFIER_DOCS.md # Detailed checkbox classifier docs
+│   ├── PIPELINE_README.md      # Pipeline usage and workflow
+│   ├── TEXT_DETECTION.md       # OCR text detection details
+│   ├── UI_README.md            # GUI documentation
+│   ├── COLUMN_TYPE_CONFIG.md   # Column configuration guide
+│   └── OCR_INTEGRATION_SUMMARY.md # OCR integration summary
+│
 ├── requirements.txt            # Python dependencies
 └── .github/
     └── copilot-instructions.md # AI agent guidelines
@@ -472,11 +479,11 @@ For more detailed information, see the following documents:
 |----------|-------------|
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user guide with step-by-step instructions |
 | [CHECKBOX_CLASSIFIER_DOCS.md](CHECKBOX_CLASSIFIER_DOCS.md) | Detailed checkbox classifier documentation |
-| [solution/PIPELINE_README.md](solution/PIPELINE_README.md) | Pipeline usage and workflow |
-| [solution/TEXT_DETECTION.md](solution/TEXT_DETECTION.md) | Text detection details |
-| [solution/UI_README.md](solution/UI_README.md) | GUI documentation |
+| [PIPELINE_README.md](PIPELINE_README.md) | Pipeline usage and workflow |
+| [TEXT_DETECTION.md](TEXT_DETECTION.md) | Text detection details |
+| [UI_README.md](UI_README.md) | GUI documentation |
 | [COLUMN_TYPE_CONFIG.md](COLUMN_TYPE_CONFIG.md) | Column type configuration |
-| [.github/copilot-instructions.md](.github/copilot-instructions.md) | AI development guidelines |
+| [../.github/copilot-instructions.md](../.github/copilot-instructions.md) | AI development guidelines |
 
 ---
 

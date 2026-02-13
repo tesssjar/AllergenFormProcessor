@@ -76,12 +76,12 @@ sudo apt-get install tesseract-ocr tesseract-ocr-ces poppler-utils
 
 | Document | Description |
 |----------|-------------|
-| **[DOCUMENTATION.md](DOCUMENTATION.md)** | **Master documentation** (start here) |
-| [USER_GUIDE.md](USER_GUIDE.md) | End-user guide |
-| [CHECKBOX_CLASSIFIER_DOCS.md](CHECKBOX_CLASSIFIER_DOCS.md) | Checkbox detection details |
-| [solution/PIPELINE_README.md](solution/PIPELINE_README.md) | Pipeline usage |
-| [solution/TEXT_DETECTION.md](solution/TEXT_DETECTION.md) | OCR text detection |
-| [solution/UI_README.md](solution/UI_README.md) | GUI documentation |
+| **[docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)** | **Master documentation** (start here) |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End-user guide |
+| [docs/CHECKBOX_CLASSIFIER_DOCS.md](docs/CHECKBOX_CLASSIFIER_DOCS.md) | Checkbox detection details |
+| [docs/PIPELINE_README.md](docs/PIPELINE_README.md) | Pipeline usage |
+| [docs/TEXT_DETECTION.md](docs/TEXT_DETECTION.md) | OCR text detection |
+| [docs/UI_README.md](docs/UI_README.md) | GUI documentation |
 
 ## Project Structure
 
@@ -95,8 +95,13 @@ herasymov/
 │   ├── process_pdf.py           # PDF processing
 │   ├── ui.py                    # GUI
 │   └── form_layout*.py          # Layout configurations
-├── DOCUMENTATION.md             # Master documentation
-├── USER_GUIDE.md               # User guide
+├── docs/                        # Documentation
+│   ├── DOCUMENTATION.md         # Master documentation
+│   ├── USER_GUIDE.md           # User guide
+│   ├── PIPELINE_README.md      # Pipeline usage
+│   ├── TEXT_DETECTION.md       # OCR details
+│   ├── UI_README.md            # GUI docs
+│   └── CHECKBOX_CLASSIFIER_DOCS.md
 └── requirements.txt            # Dependencies
 ```
 
@@ -113,7 +118,3 @@ herasymov/
 ## Author
 
 Ivan Herasymov
-
-## License
-
-See repository for license information.

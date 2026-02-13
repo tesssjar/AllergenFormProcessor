@@ -101,9 +101,12 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 ## Documentation
 
-- `solution/PIPELINE_README.md` — Full pipeline usage and workflow.
-- `solution/TEXT_DETECTION.md` — Text detection details and troubleshooting.
-- `solution/UI_README.md` — Web UI documentation.
+- `docs/DOCUMENTATION.md` — Master documentation (start here).
+- `docs/PIPELINE_README.md` — Full pipeline usage and workflow.
+- `docs/TEXT_DETECTION.md` — Text detection details and troubleshooting.
+- `docs/UI_README.md` — Web UI documentation.
+- `docs/USER_GUIDE.md` — End-user guide.
+- `docs/CHECKBOX_CLASSIFIER_DOCS.md` — Checkbox detection details.
 
 ## Integration points & external dependencies
 

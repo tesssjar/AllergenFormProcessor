@@ -166,7 +166,6 @@ python solution/process_scan.py solution/SCANS/frontNew.png --debug
 1. **Define row positions**: Ensure `ROW_POSITIONS` includes entries for all text columns
 2. **Column boundaries**: Set accurate `COLUMN_BOUNDS` for proper region extraction
 3. **Test configuration**: Use `--debug` to verify text detection regions
-4. **Character filtering**: Text is automatically filtered to keep only letters, numbers, colons, and spaces
 
 ## Extending for New Forms
 
@@ -183,4 +182,3 @@ To configure a new form layout:
 - Text detection requires Tesseract with Czech language pack (`tesseract-lang-ces`)
 - OCR preprocessing includes denoising and adaptive thresholding
 - Multiple PSM modes (6, 7, 11) are tried to maximize text capture
-- Character filtering removes unwanted symbols automatically
