@@ -113,7 +113,7 @@ JSON structure:
 
 ## Pipeline Details
 
-### L-Marker Detection (main.py)
+### L-Marker Detection (warp_and_crop.py)
 
 Uses a two-stage approach to find corner markers:
 
@@ -198,8 +198,8 @@ Results:
 - pdf2image (for PDF support)
 - poppler (system dependency for PDF)
 - tesseract-ocr with Czech language pack
-- `main.py` (L-marker detection and warping)
-- `checkbox_classifier.py` (checkbox detection)
+- `warp_and_crop.py` (L-marker detection and warping)
+- `checkbox_classifier.py` (page/checkbox detection)
 - `text_detection.py` (OCR text detection)
 - `process_pdf.py` (PDF to image conversion)
 - `form_layout.py` and `form_layout_page2.py` (layout configurations)

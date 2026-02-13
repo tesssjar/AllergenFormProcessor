@@ -88,7 +88,7 @@ sudo apt-get install tesseract-ocr tesseract-ocr-ces poppler-utils
 ```
 herasymov/
 ├── solution/                    # Main source code
-│   ├── main.py                  # Corner detection & warping
+│   ├── warp_and_crop.py         # Corner detection & warping
 │   ├── checkbox_classifier.py   # Checkbox detection
 │   ├── text_detection.py        # OCR text detection
 │   ├── process_scan.py          # Main pipeline

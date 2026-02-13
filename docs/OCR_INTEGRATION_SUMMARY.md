@@ -40,7 +40,7 @@ Added OCR (Optical Character Recognition) text detection for Page 2 allergen for
 ### Pipeline Flow for Page 2
 
 ```
-1. L-marker detection & warp (main.py)
+1. L-marker detection & warp (warp_and_crop.py)
    ↓
 2. Checkbox detection (checkbox_classifier.py)
    ↓

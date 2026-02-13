@@ -37,7 +37,7 @@ The Allergen Form Processor is an image-processing pipeline that automatically d
                             │
                             ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│  [1] CORNER DETECTION (main.py)                                     │
+│  [1] CORNER DETECTION (warp_and_crop.py)                            │
 │      • Distance-weighted intensity search                           │
 │      • Find 4 L-shaped registration markers                         │
 │      • Locate precise corner points                                 │
@@ -45,7 +45,7 @@ The Allergen Form Processor is an image-processing pipeline that automatically d
                             │
                             ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│  [2] PERSPECTIVE WARP (main.py)                                     │
+│  [2] PERSPECTIVE WARP (warp_and_crop.py)                            │
 │      • Apply perspective transformation                             │
 │      • Normalize to 1600×2200 pixels                               │
 └───────────────────────────┬─────────────────────────────────────────┘
@@ -192,7 +192,7 @@ tesseract --version
 ```
 herasymov/
 ├── solution/                    # Main source code
-│   ├── main.py                  # L-marker detection & perspective warp
+│   ├── warp_and_crop.py         # L-marker detection & perspective warp
 │   ├── checkbox_classifier.py   # Page detection, checkbox detection, row snapping
 │   ├── text_detection.py        # OCR text detection for Page 2
 │   ├── process_scan.py          # Main pipeline orchestrator
@@ -222,7 +222,7 @@ herasymov/
 
 ```
 process_scan.py (main entry point)
-    ├── main.py (corner detection, warping)
+    ├── warp_and_crop.py (corner detection, warping)
     ├── checkbox_classifier.py (page/checkbox detection)
     │   ├── form_layout.py (Page 1 config)
     │   └── form_layout_page2.py (Page 2 config)
@@ -240,7 +240,7 @@ ui.py (GUI entry point)
 
 ## Module Reference
 
-### main.py - Corner Detection & Warping
+### warp_and_crop.py - Corner Detection & Warping
 
 **Purpose:** Detects L-shaped registration markers and performs perspective correction.
 

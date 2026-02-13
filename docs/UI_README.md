@@ -131,7 +131,7 @@ Shows:
 - Pillow (`pip install pillow`)
 - pdf2image (`pip install pdf2image`) - for PDF support
 - poppler (system package) - for PDF support
-- All backend modules (`process_scan.py`, `process_pdf.py`, `main.py`, `checkbox_classifier.py`)
+- All backend modules (`process_scan.py`, `process_pdf.py`, `warp_and_crop.py`, `checkbox_classifier.py`)
 
 ## Generated Files
 

@@ -601,7 +601,7 @@ herasymov/
 │   ├── process_scan.py          # Complete pipeline script
 │   ├── ui.py                    # GUI application
 │   ├── run_ui.sh                # GUI launcher
-│   ├── main.py                  # L-marker detection & warping
+│   ├── warp_and_crop.py         # L-marker detection & warping
 │   ├── checkbox_classifier.py   # Checkbox detection
 │   ├── form_layout.py           # Page 1 layout config
 │   ├── form_layout_page2.py     # Page 2 layout config

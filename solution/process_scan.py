@@ -31,7 +31,7 @@ import json
 import tempfile
 
 # Import pipeline components
-from main import detect_L_markers, warp_and_crop
+from warp_and_crop import detect_L_markers, warp_and_crop
 import checkbox_classifier
 import text_detection
 

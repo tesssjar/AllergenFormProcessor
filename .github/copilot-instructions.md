@@ -6,7 +6,7 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 - This project is an image-processing pipeline for scanned allergen forms.
 - Three primary stages are implemented in `solution/`:
-  - `main.py`: Detects four L-shaped registration markers using distance-weighted intensity, performs perspective warp.
+  - `warp_and_crop.py`: Detects four L-shaped registration markers using distance-weighted intensity, performs perspective warp.
   - `checkbox_classifier.py`: Detects page type, orientation, and filled checkboxes.
   - `text_detection.py`: OCR for text columns (Page 2) using multi-method preprocessing.
 - Full pipeline: `process_scan.py` orchestrates everything and outputs JSON.
@@ -53,7 +53,7 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 ## Project-specific conventions & patterns
 
-### Corner Detection (main.py)
+### Corner Detection (warp_and_crop.py)
 
 - `detect_L_markers(gray, debug=False)` uses two-stage detection:
   1. **Distance-weighted search**: Creates weight map preferring pixels closer to image corners, applies heavy blur (31×31 twice), finds darkest weighted point.
@@ -84,14 +84,14 @@ This file gives concise, actionable guidance for AI agents working in this repos
 
 ## Debugging aids & observable outputs
 
-- `main.py` with `debug=True`: saves `annotated_corners_Ldetect.png`.
+- `warp_and_crop.py` with `debug=True`: saves `annotated_corners_Ldetect.png`.
 - `checkbox_classifier.py` with `debug=True`: saves `row_splits_debug.png`.
 - `text_detection.py`: saves `text_detection_debug.png`.
 - Full pipeline: `python3 solution/process_scan.py <image> --debug`
 
 ## Important files & where to look
 
-- `solution/main.py` — L-marker detection (`detect_L_markers`, `find_L_corner_point`), perspective warp (`warp_and_crop`).
+- `solution/warp_and_crop.py` — L-marker detection (`detect_L_markers`, `find_L_corner_point`), perspective warp (`warp_and_crop`).
 - `solution/checkbox_classifier.py` — page detection, checkbox detection, orientation detection.
 - `solution/text_detection.py` — OCR with multi-method preprocessing, garbage filtering (`is_valid_text`).
 - `solution/process_scan.py` — Full pipeline orchestration.
